@@ -4315,6 +4315,8 @@ async function deleteDeviceAsync(device: DeviceSession) {
   // full tai (quan sat that: log bao da gian nhip len 400ms, nhung /metrics van
   // bao minFrameInterval=100 va adaptiveChanges=0).
   adaptiveStates.delete(device.deviceId);
+  // (04/12/2026) Don store thong bao cua man da xoa (truoc day Map chi them theo id -> ro ri theo uptime).
+  noticeStores.delete(device.deviceId);
   if (device.sharpTimer) { clearTimeout(device.sharpTimer); device.sharpTimer = undefined; }
   if (device.timer) { clearTimeout(device.timer.handle); device.timer = undefined; }
   // linkEstimates co y GIU LAI: bang thong la cua duong truyen WiFi, khong cua phien.

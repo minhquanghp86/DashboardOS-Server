@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 import { describe, expect, it } from "vitest";
-import { kindFromUrl, parseClearKey, parseM3u, rewritePlaylist, sniffKind, validateLists } from "./iptv.js";
+import { kindFromUrl, parseClearKey, parseM3u, proxyAllowed, rememberProxyHost, rewritePlaylist, sniffKind, validateLists } from "./iptv.js";
 
 // Trich danh sach that iptv-org (vn.m3u, 07/10/2026) + cac kieu hay gap o danh sach tu dung / Kodi / Xtream.
 const M3U = `﻿#EXTM3U url-tvg="https://epg.example/vn.xml"
@@ -188,5 +188,18 @@ describe("validateLists", () => {
     expect(sd[1].name).toBe("vtv");
     expect(() => validateLists([{ url: "sd:/../x.m3u" }])).toThrow();
     expect(() => validateLists([{ url: "sd:/" }])).toThrow();
+  });
+});
+
+// (04/12/2026) P0-6: proxy chi phuc vu host da cau hinh / da hoc.
+describe("proxy allowlist (P0-6)", () => {
+  it("chi cho host da hoc, chan host la va scheme khac", () => {
+    rememberProxyHost("https://tv.example/live/index.m3u8");
+    expect(proxyAllowed("https://tv.example/seg/1.ts")).toBe(true);
+    expect(proxyAllowed("http://tv.example:443/x")).toBe(false); // khac host:port
+    expect(proxyAllowed("http://evil.example/x")).toBe(false);
+    expect(proxyAllowed("http://supervisor/local/")).toBe(false);
+    expect(proxyAllowed("file:///etc/passwd")).toBe(false);
+    expect(proxyAllowed("khong-phai-url")).toBe(false);
   });
 });

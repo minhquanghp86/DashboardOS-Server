@@ -117,11 +117,18 @@ export interface DialServer { close(): void; port: number }
 /** HTTP (mo ta + ung dung YouTube) + SSDP (tra loi M-SEARCH). */
 export function startDial(hooks: DialHooks, opts: { httpPort: number; ssdpPort?: number; ytUrl: string }): DialServer {
   const find = (id: string) => hooks.devices().find((d) => d.id === id);
+  // (04/12/2026) Khong phan chieu nguyen Host header vao Application-URL (header do client dat): chi nhan
+  // hostname/IPv4/[IPv6] kem port; sai thi dung IP cua may nay cung mang voi peer.
+  const safeHost = (req: http.IncomingMessage): string => {
+    const h = String(req.headers.host || '').trim();
+    if (/^(?:[A-Za-z0-9.-]+|\[[0-9a-fA-F:]+\])(?::\d{1,5})?$/.test(h) && h.length <= 120) return h;
+    return `${localIpFor(req.socket.remoteAddress || '')}:${opts.httpPort}`;
+  };
   const server = http.createServer((req, res) => {
     const m = /^\/dial\/([\w-]{1,64})\/(dd\.xml|apps\/YouTube(\/run)?|apps\/[\w.-]+)$/.exec((req.url || '').split('?')[0]);
     const dev = m ? find(m[1]) : undefined;
     if (!m || !dev) { res.writeHead(404); res.end(); return; }
-    const base = `http://${req.headers.host}/dial/${dev.id}`;
+    const base = `http://${safeHost(req)}/dial/${dev.id}`;
     if (m[2] === 'dd.xml' && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/xml; charset=utf-8', 'Application-URL': `${base}/apps/`, 'Access-Control-Expose-Headers': 'Application-URL' });
       res.end(deviceXml(dev.name, dialUuid(dev.id)));
@@ -134,6 +141,8 @@ export function startDial(hooks: DialHooks, opts: { httpPort: number; ssdpPort?:
     }
     if (m[2] === 'apps/YouTube' && req.method === 'POST') {
       let body = '';
+      // (04/12/2026) Client ngat giua body -> 'error' khong co listener se nem (khong co handler toan cuc cu).
+      req.on('error', () => { try { res.destroy(); } catch { /* ignore */ } });
       req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
       req.on('end', () => {
         const url = launchUrl(opts.ytUrl, body);
@@ -153,6 +162,10 @@ export function startDial(hooks: DialHooks, opts: { httpPort: number; ssdpPort?:
     res.writeHead(404); res.end();   // ung dung khac (Netflix...) — khong ho tro
   });
   server.on('error', (e) => console.warn(`[cast] khong mo duoc cong DIAL ${opts.httpPort}: ${e.message}`));
+  // (04/12/2026) Chống slow-loris: header/body khong duoc giu ket noi vo han.
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 15_000;
+  server.keepAliveTimeout = 5_000;
   server.listen(opts.httpPort);
 
   const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
@@ -164,7 +177,8 @@ export function startDial(hooks: DialHooks, opts: { httpPort: number; ssdpPort?:
     for (const d of hooks.devices()) {
       const msg = Buffer.from(ssdpResponse(`http://${ip}:${opts.httpPort}/dial/${d.id}/dd.xml`, dialUuid(d.id)));
       // Tra loi trong khoang MX (spec) — nhieu panel khong gui dong loat
-      setTimeout(() => sock.send(msg, rinfo.port, rinfo.address), Math.floor(Math.random() * Math.min(1000, q.mx * 1000)));
+      setTimeout(() => { try { sock.send(msg, rinfo.port, rinfo.address); } catch { /* socket da dong */ } },
+        Math.floor(Math.random() * Math.min(1000, q.mx * 1000)));
     }
   });
   sock.bind(opts.ssdpPort ?? 1900, () => {

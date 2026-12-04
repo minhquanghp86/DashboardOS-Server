@@ -442,6 +442,9 @@ async function allChannels(force = false): Promise<{ lists: (IptvList & { count:
   const c = config();
   const on = c.lists.filter((l) => l.on);
   const states = await Promise.all(on.map((l) => loadList(l, force)));
+  // (04/12/2026) Ghi nho host cua danh sach + kenh de proxy chi phuc vu nguon da cau hinh.
+  for (const l of c.lists) rememberProxyHost(l.url);
+  for (const s of states) for (const ch of s.channels) rememberProxyHost(ch.url);
   const lists = c.lists.map((l) => {
     const s = l.on ? state.get(l.id) : undefined;
     return { ...l, count: s?.channels.length ?? 0, error: s?.error, stale: s?.stale, at: s?.at ?? 0, skipped: s?.skipped ?? 0 };
@@ -452,6 +455,27 @@ async function allChannels(force = false): Promise<{ lists: (IptvList & { count:
 // ── Proxy ────────────────────────────────────────────────────────────────────────────────────────────────────────
 const TOKEN = crypto.randomBytes(12).toString('base64url');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36';
+
+// (04/12/2026) P0-6: proxy `/iptv/p` + `/iptv/probe` truoc day nhan MOI `u=` (ke ca `http://supervisor/...`) mien co
+// TOKEN — ma TOKEN lay duoc tu `/iptv/channels` (mo cho LAN). Nay chi cho host da biet: host cua danh sach/kenh cau
+// hinh, va host cua doan playlist da viet lai. Gioi han so host de khong phinh bo nho.
+const PROXY_HOSTS = new Set<string>();
+const PROXY_MAX_HOSTS = 512;
+export function rememberProxyHost(raw: string): void {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
+    if (PROXY_HOSTS.size >= PROXY_MAX_HOSTS) PROXY_HOSTS.clear();
+    PROXY_HOSTS.add(u.host.toLowerCase());
+  } catch { /* bo qua URL hong */ }
+}
+export function proxyAllowed(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    return PROXY_HOSTS.has(u.host.toLowerCase());
+  } catch { return false; }
+}
 
 /** GET qua node:http(s): tu theo chuyen huong (5 lan), CHAP NHAN chung chi TLS hong (may chu IPTV hay het han), 15 s
  * khong co du lieu thi cat (ca khi trang dung doc — tab bi dong bang — de khong giu ket noi toi nguon). */
@@ -505,6 +529,8 @@ function decHeaders(s: string | null): Record<string, string> {
  * `p?...` duoc giai theo URL cua playlist nen dung o CA HAI noi: panel `/iptv/p` -> `/iptv/p`; ingress -> `/api/.../iptv/p`.
  */
 function proxyUrl(abs: string, h: string): string {
+  // (04/12/2026) Doan playlist (thuong khac host voi kenh) duoc hoc khi viet lai de proxy tiep tuc phuc vu.
+  rememberProxyHost(abs);
   return `p?t=${TOKEN}&u=${encodeURIComponent(abs)}${h ? '&h=' + h : ''}`;
 }
 
@@ -649,8 +675,11 @@ export function handleIptvApi(req: http.IncomingMessage, res: http.ServerRespons
     // the IPTV xem duoc kenh: trang public/iptv.html luon phat qua proxy nay (can header Referer/User-Agent rieng tung
     // kenh va tranh CORS; trinh duyet khong tu dat duoc). VAN doi ma phien TOKEN (chi lay duoc tu /iptv/channels).
     if ((!local && !ingress) || url.searchParams.get('t') !== TOKEN) { json(res, 403, { error: 'Chỉ dùng được từ màn hình.' }); return true; }
+    // (04/12/2026) P0-6: chi proxy URL thuoc host da cau hinh / da hoc tu playlist — chan SSRF toi supervisor/LAN.
+    const target = url.searchParams.get('u') || '';
+    if (!proxyAllowed(target)) { json(res, 403, { error: 'URL không thuộc nguồn IPTV đã cấu hình.' }); return true; }
     if (p === '/iptv/p') { proxy(req, res, url).catch(() => res.destroy()); return true; }
-    probe(url.searchParams.get('u') || '', decHeaders(url.searchParams.get('h'))).then((r) => json(res, 200, r));
+    probe(target, decHeaders(url.searchParams.get('h'))).then((r) => json(res, 200, r));
     return true;
   }
   if (!local && !ingress) { json(res, 403, { error: 'Chỉ dùng được từ màn hình hoặc trang Dashboard.' }); return true; }

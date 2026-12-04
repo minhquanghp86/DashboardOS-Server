@@ -1,3 +1,15 @@
+## V2.9.334 (04/12/2026) — P0-6 proxy IPTV + vệ sinh DIAL/store
+
+- **P0-6 — chặn SSRF qua proxy IPTV**: `/iptv/p` + `/iptv/probe` chỉ phục vụ URL thuộc **host đã cấu hình**
+  (danh sách/kênh) hoặc host **học được khi viết lại playlist HLS**; vẫn bắt buộc `TOKEN`. Trước đây ai lấy được
+  TOKEN (từ `/iptv/channels`, mở cho LAN/ingress) có thể dùng server làm proxy tới `http://supervisor/...` hoặc
+  địa chỉ LAN bất kỳ. Allowlist giới hạn 512 host.
+- **DIAL/SSDP**: không phản chiếu nguyên `Host` header vào `Application-URL` (chỉ nhận hostname/IP hợp lệ, sai thì
+  dùng IP cùng mạng); thêm timeout header/request/keep-alive (chống slow-loris); listener `error` cho POST body;
+  bọc `sock.send` sau khi socket đóng.
+- **Dọn store**: xoá `noticeStores` của màn khi `deleteDeviceAsync` (Map trước đây chỉ thêm theo id).
+- Test: typecheck PASS, **756 unit**, cast integration 2/2 PASS.
+
 ## V2.9.333 (04/12/2026) — rà soát toàn dự án: chống sập + an toàn + đúng đắn
 
 - **Chống sập tiến trình từ LAN**: tham số WS sai/thiếu (`makeConfigFromParams`) được bọc try/catch (trước đây
