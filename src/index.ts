@@ -51,7 +51,7 @@ import { handleCallsApi, handleCallsUpgrade, setCallHooks } from './calls.js';
 import { handlePhoneApi } from './phones.js';
 import { handleFrigateApi } from './frigate.js';
 import { handleLockWidgetsApi, noteDeviceIp } from './lockWidgets.js';
-import { isLocalBrowser } from './requestOrigin.js';
+import { isIngress, isLocalBrowser, isLoopback } from './requestOrigin.js';
 import { handleCalendarApi } from './calendarSource.js';
 // (17/11/2026) GD9: bo tien to ingress cua HA o MOT cho (`/api/hassio_ingress/<TOKEN>/app/register` -> `/app/register`).
 import { routeOf } from './routePath.js';
@@ -69,6 +69,15 @@ const HEALTH_PORT = env.get("HEALTH_PORT").default("18080").asIntPositive();
 const HTTPS_PORT = env.get("HTTPS_PORT").default("18443").asInt();
 
 const inputRouter = new InputRouter();
+
+// (04/12/2026) LUOI AN TOAN CUOI: mot goi WS/HTTP hong khong duoc phep keo ca add-on xuong (Node >= 15 thoat
+// tien trinh khi co unhandledRejection/uncaughtException). Chi log de cac man khac tiep tuc chay.
+process.on('unhandledRejection', (reason) => {
+  console.error('[server] unhandledRejection:', reason instanceof Error ? reason.stack || reason.message : reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[server] uncaughtException:', err?.stack || err);
+});
 
 // (21/11/2026) GD13 — Chrome / CDP hong KHONG duoc keo ca HTTP/HTTPS listener xuong: dien thoai (app Android) va
 // trang trong LAN van phai vao duoc dashboard de sua cai dat / xem trang thai. Truoc day `await bootstrapAsync()`
@@ -91,6 +100,8 @@ const wss = new WebSocketServer({ port: WS_PORT, perMessageDeflate: false });
 
 // ── Helper: route một message đã có dev ─────────────────────────────────────
 function routeMessage(dev: DeviceSession, buf: Buffer): void {
+  // (04/12/2026) Frame rong -> readUInt8(0) nem RangeError -> uncaught -> ca tien trinh thoat (moi man dung hinh).
+  if (buf.length === 0) return;
   switch (buf.readUInt8(0)) {
     case MsgType.Touch:
       // (17/09/2026) Mo cua so uu tien do muot: nguoi dung dang thao tac.
@@ -137,7 +148,15 @@ wss.on("connection", async (ws, req) => {
   // (14/10/2026) CHUONG CONG (ESP32-S3 CAM, khong man hinh): xu ly rieng — khong tao Chromium / phien man hinh.
   if (url.searchParams.get("door") === "1") { attachDoor(ws, id, req.socket.remoteAddress, url.searchParams); return; }
 
-  const cfg = makeConfigFromParams(url.searchParams);
+  // (04/12/2026) Tham so WS sai/thieu truoc day nem trong listener async -> unhandledRejection -> Node thoat.
+  let cfg: ReturnType<typeof makeConfigFromParams>;
+  try {
+    cfg = makeConfigFromParams(url.searchParams);
+  } catch (e) {
+    console.warn(`[ws] cau hinh khong hop le tu ${req.socket.remoteAddress}: ${(e as Error).message}`);
+    try { ws.close(1008, 'bad config'); } catch { /* ignore */ }
+    return;
+  }
   setConfigFor(id, cfg);
   logDeviceConfig(id, cfg);
   if (cfg.friendlyName) fwNames.set(id, cfg.friendlyName);
@@ -164,6 +183,7 @@ wss.on("connection", async (ws, req) => {
     if (!isBinary) return;
     const buf: Buffer = Buffer.isBuffer(msg) ? msg : Buffer.from(msg as ArrayBuffer);
 
+    if (buf.length === 0) return;
     if (!dev) {
       // Device chưa sẵn sàng — chỉ buffer OpenURL, bỏ qua loại khác
       if (buf.readUInt8(0) === MsgType.OpenURL) {
@@ -276,6 +296,18 @@ for (const [route, rel] of Object.entries(VENDOR)) {
 
 // (21/11/2026) GD13 — TACH handler thanh HAM de HTTP 18080 va HTTPS 18443 dung CHUNG mot ban (khong chep doi, do la
 // nguon loi da gap voi ingress: hai duong lech nhau thi WebSocket / MJPEG hong o mot ben). Xem `startHttpsListener`.
+/** (04/12/2026) Client ngat giua body -> 'error' khong co listener se nem; tra 400 neu chua kip gui header. */
+function onReqError(res: ServerResponse): () => void {
+  return () => {
+    try {
+      if (!res.headersSent) {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+        res.end('{"ok":false,"error":"bad request"}');
+      }
+    } catch { /* ignore */ }
+  };
+}
+
 function handleRequest(req: IncomingMessage, res: ServerResponse): void {
   const reqUrl = new URL(req.url || "/", `http://localhost:${HEALTH_PORT}`);
   // (17/11/2026) GD9 — duong dan DA BO tien to ingress/proxy. Moi handler nhan `routeUrl` (pathname da chuan hoa,
@@ -323,8 +355,14 @@ function handleRequest(req: IncomingMessage, res: ServerResponse): void {
   // (14/09/2026) /metrics: số liệu thật để đo hiệu năng (GĐ0)
   if (pathname.startsWith('/metrics')) {
     const snap = metrics.snapshot();
+    // (04/12/2026) Chi tra `lastUrl` (URL tung man dang mo) cho loopback/ingress; request tu LAN khac khong thay.
+    const showUrl = isLoopback(req) || isIngress(req);
     // (22/10/2026) Bo sung so lieu duong truyen theo thoi diem: u dong khung + so goi am thanh.
-    const devices = (snap.devices as Array<{ id: string }>).map((d) => ({ ...d, ...broadcaster.transportStats(d.id) }));
+    const devices = (snap.devices as Array<{ id: string; lastUrl?: string | null }>).map((d) => {
+      const row: Record<string, unknown> = { ...d, ...broadcaster.transportStats(d.id) };
+      if (!showUrl) delete row.lastUrl;
+      return row;
+    });
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(JSON.stringify({ ...snap, devices, host: hostMem(), pipeline: pipelineStats() }, null, 2));
     return;
@@ -343,6 +381,7 @@ function handleRequest(req: IncomingMessage, res: ServerResponse): void {
   // (26/09/2026 OS-5) Thong bao tu Home Assistant (rest_command) — xem DOCS.md "Thong bao".
   if (pathname === '/notify' && req.method === 'POST') {
     let body = '';
+    req.on('error', onReqError(res));
     req.on('data', (c) => { body += c; if (body.length > 8192) req.destroy(); });
     req.on('end', () => {
       let r: ReturnType<typeof postNotify>;
@@ -356,6 +395,7 @@ function handleRequest(req: IncomingMessage, res: ServerResponse): void {
   if (pathname === '/notify/upload' && req.method === 'POST') {
     const chunks: Buffer[] = []; let size = 0, tooBig = false;
     const limit = 64 * 1024 * 1024;
+    req.on('error', onReqError(res));
     req.on('data', (c: Buffer) => { size += c.length; if (size > limit) { tooBig = true; req.destroy(); } else chunks.push(c); });
     req.on('end', () => {
       if (tooBig) { res.writeHead(413, { 'content-type': 'application/json' }); res.end('{"ok":false,"error":"qua 64 MB"}'); return; }
@@ -400,6 +440,7 @@ function handleRequest(req: IncomingMessage, res: ServerResponse): void {
     const send = (code: number, b: unknown) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(b)); };
     if (pathname === '/doorbell' && req.method === 'POST') {
       let body = '';
+      req.on('error', onReqError(res));
       req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
       req.on('end', () => {
         let r: ReturnType<typeof postDoorbell>;
@@ -423,6 +464,7 @@ function handleRequest(req: IncomingMessage, res: ServerResponse): void {
     const send = (code: number, b: unknown) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(b)); };
     if (pathname === '/board' && req.method === 'POST') {
       let body = '';
+      req.on('error', onReqError(res));
       req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
       req.on('end', () => {
         let p: ReturnType<typeof parseNote>;

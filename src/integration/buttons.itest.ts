@@ -52,6 +52,12 @@ it('trai / phai = bai truoc / sau khi dang phat; khong phat thi bo qua; giu giua
   dev.event(BTN, C, 'long');
   await dev.waitFor(() => srv.log().includes('chuyen sang tab "cams"'), 12_000, 'mo Frigate');
 
+  // (04/12/2026) Chuyen sang Frigate se DONG BANG (Debugger.pause) tab "home" o nen -> Runtime.evaluate tren tab
+  // dang pause se treo. Quay lai home (cung URL, khong reload) de danh thuc tab truoc khi doc JS.
+  dev.openUrl(home);
+  await dev.waitFor(() => dev!.currentUrls().includes(home), 10_000, 'quay lai home');
+  await sleep(300);
+
   expect(await srv.evaluate<number>(ha, 'window.__hid')).toBeGreaterThanOrEqual(1);
   expect(await srv.evaluate<boolean>(ha, "document.activeElement && document.activeElement.id === 'zz'")).toBe(false);
 

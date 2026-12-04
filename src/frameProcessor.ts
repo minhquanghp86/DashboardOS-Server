@@ -63,6 +63,8 @@ export class FrameProcessor {
   private _prev?: Uint32Array;
   private _iter = 0;
   private _fullFrameRequested = false;
+  /** (04/12/2026) Co rect bi bo vi vuot cap -> ep full-frame ke tiep de vung do khong giu anh cu. */
+  private _forceFullNext = false;
 
   // ══════════════════════════════════════════════════════════════════════════
   // (23/09/2026) TRÍ NHỚ "CỠ NÀY CÓ NÉN VỪA CAP KHÔNG"
@@ -150,9 +152,10 @@ export class FrameProcessor {
     const t0 = Date.now();
 
     let forceFull = (this._iter % this._cfg.fullFrameEvery) === 0;
-    if (this._fullFrameRequested) {
+    if (this._fullFrameRequested || this._forceFullNext) {
       forceFull = true;
       this._fullFrameRequested = false;
+      this._forceFullNext = false;
     }
     const chosenEncoding: Encoding = Encoding.JPEG;
 
@@ -197,12 +200,17 @@ export class FrameProcessor {
     // hoặc chia nhỏ) thì BỎ QUA - vùng đó giữ nội dung cũ trên màn hình tới lần
     // full-frame kế tiếp - và đếm lại để theo dõi qua /metrics.
     const capBytes = this._cfg.maxBytesPerMessage - FRAME_HEADER_BYTES - TILE_HEADER_BYTES;
+    let dropped = false;
     out.rects = out.rects.filter((r) => {
       if (r.data.length <= capBytes) return true;
       this.stats.oversizeDropped++;
+      dropped = true;
       console.warn(`[frame] bỏ rect ${r.w}x${r.h} vì vượt cap (${r.data.length} > ${capBytes})`);
       return false;
     });
+    // (04/12/2026) Rect bi bo da duoc danh dau "da gui" trong _prev -> neu khong ep full, vung do giu anh cu
+    // toi lan full-frame dinh ky. Ep full ngay khung ke tiep.
+    if (dropped) this._forceFullNext = true;
 
     this.stats.frames++;
     this.stats.rects += out.rects.length;

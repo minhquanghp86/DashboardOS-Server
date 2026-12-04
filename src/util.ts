@@ -6,12 +6,13 @@
 // Derived from strange-v/RemoteWebViewServer. THIS FILE HAS BEEN MODIFIED.
 
 export function hash32(buf: Buffer): number {
+  // (04/12/2026) FNV-1a tren TOAN BO byte. Ban cu chi doc byte 0/4/8/12 cua moi 16 byte (4 byte anh xa cua
+  // 4 pixel) nen thay doi chi o kenh G/B/A bi coi la "khong doi" -> vung do khong bao gio duoc gui lai.
+  // Dung Math.imul de nhan 32-bit dung (h * 0x01000193 vuot 2^53 -> mat do chinh xac).
   let h = 0x811C9DC5 >>> 0;
-  for (let i = 0; i < buf.length; i += 16) {
-    h ^= buf[i]; h = (h * 0x01000193) >>> 0;
-    h ^= buf[i + 4] ?? 0; h = (h * 0x01000193) >>> 0;
-    h ^= buf[i + 8] ?? 0; h = (h * 0x01000193) >>> 0;
-    h ^= buf[i + 12] ?? 0; h = (h * 0x01000193) >>> 0;
+  for (let i = 0; i < buf.length; i++) {
+    h ^= buf[i];
+    h = Math.imul(h, 0x01000193) >>> 0;
   }
   return h >>> 0;
 }
@@ -39,5 +40,7 @@ export function mapPointForRotation(
     case 90:  return { x: yd,            y: srcH - 1 - xd };
     case 180: return { x: srcW - 1 - xd, y: srcH - 1 - yd };
     case 270: return { x: srcW - 1 - yd, y: xd };
+    // (04/12/2026) Gia tri la (vd ?r=45) khong con lam ham tra undefined -> cham bi chet.
+    default:  return { x: xd, y: yd };
   }
 }

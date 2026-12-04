@@ -149,6 +149,8 @@ export function makeConfigFromParams(params: URLSearchParams): DeviceConfig {
   let height = intPos(params.get("h")) ?? envFallbacks.height;
   let width = intPos(params.get("w")) ?? envFallbacks.width;
   if (!height || !width) throw new Error(`missing required params "h" and/or "w"`);
+  // (04/12/2026) Chan kich thuoc vo ly (?w=40000) -> cap phat lon + writeUInt16LE tran ve 0.
+  if (height > 8192 || width > 8192) throw new Error(`"h"/"w" qua lon (toi da 8192)`);
 
   // optional
   const tileSize = intPos(params.get("ts")) ?? envFallbacks.tileSize ?? DEFAULTS.tileSize;
@@ -158,9 +160,19 @@ export function makeConfigFromParams(params: URLSearchParams): DeviceConfig {
   const minFrameInterval = intNonNeg(params.get("mfi")) ?? envFallbacks.minFrameInterval ?? DEFAULTS.minFrameInterval;
   const everyNthFrame = intPos(params.get("enf")) ?? envFallbacks.everyNthFrame ?? DEFAULTS.everyNthFrame;
   const jpegQuality = clamp(intPos(params.get("q")) ?? envFallbacks.jpegQuality ?? DEFAULTS.jpegQuality, 1, 100);
-  const maxBytesPerMessage = intPos(params.get("mbpm")) ?? envFallbacks.maxBytesPerMessage ?? DEFAULTS.maxBytesPerMessage;
-  const rotation = intNonNeg(params.get("r")) as 0 | 90 | 180 | 270 | undefined
-    ?? DEFAULTS.rotation;
+  // (04/12/2026) San toi thieu: mbpm qua nho lam cap = mbpm - 23 < 0 -> moi rect bi bo -> man hinh den im lang.
+  const maxBytesPerMessage = Math.max(1024,
+    intPos(params.get("mbpm")) ?? envFallbacks.maxBytesPerMessage ?? DEFAULTS.maxBytesPerMessage);
+  // (04/12/2026) Chi nhan 0/90/180/270; truoc day ?r=45 lot vao -> mapPointForRotation tra undefined -> cham chet.
+  const rotRaw = params.get("r");
+  let rotation: 0 | 90 | 180 | 270 = DEFAULTS.rotation;
+  if (rotRaw != null) {
+    const v = intNonNeg(rotRaw);
+    if (v !== 0 && v !== 90 && v !== 180 && v !== 270) {
+      throw new Error(`invalid rotation: "${rotRaw}" (chi nhan 0/90/180/270)`);
+    }
+    rotation = v;
+  }
   // URLSearchParams.get() tu giai ma percent-encoding — khop voi
   // append_q_str_encoded_() ben phia firmware.
   const homeUrl = params.get("home") || undefined;

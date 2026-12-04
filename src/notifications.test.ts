@@ -4,7 +4,6 @@ import { NoticeStore, parseNotify, posterForSize, scaleNoticeMedia, shouldPopup,
 // Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 import { describe, expect, it } from "vitest";
-import { NoticeStore, parseNotify, shouldPopup, shouldWake } from "./notifications.js";
 
 const G = "http://127.0.0.1:1984";
 

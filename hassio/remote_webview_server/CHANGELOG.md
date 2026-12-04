@@ -1,3 +1,28 @@
+## V2.9.333 (04/12/2026) — rà soát toàn dự án: chống sập + an toàn + đúng đắn
+
+- **Chống sập tiến trình từ LAN**: tham số WS sai/thiếu (`makeConfigFromParams`) được bọc try/catch (trước đây
+  throw trong listener async → unhandledRejection → Node thoát, mọi màn đứng hình); thêm handler toàn cục
+  `unhandledRejection`/`uncaughtException` chỉ-log; frame WS **0 byte** bị bỏ qua thay vì `readUInt8(0)` ném lỗi.
+- **Bảo mật OpenURL**: chỉ cho `http:`, `https:`, `data:`; chặn `file://` (Chrome mount `/data`, `/media` → rò rỉ file
+  qua khung hình). `/metrics` **ẩn `lastUrl`** với request không phải loopback/ingress.
+- **Phát hiện thay đổi khung đúng**: `hash32` băm **toàn bộ byte** (dùng `Math.imul`) thay vì chỉ byte 0/4/8/12 —
+  trước đây thay đổi chỉ ở kênh G/B/A bị coi là "không đổi" nên vùng đó không được gửi lại.
+- **Validate tham số thiết bị**: `rotation` chỉ nhận 0/90/180/270 (và `mapPointForRotation` có `default` —
+  `?r=45` không còn làm chạm chết); `w`/`h` ≤ 8192; `mbpm` có sàn 1024 (tránh cap âm → màn đen).
+- **CDP bền hơn**: mỗi request có timeout (`CDP_TIMEOUT_MS`, mặc định 30 s); `JSON.parse` frame CDP có guard;
+  xoá session khi đóng tab/target (hết rò rỉ Map theo uptime); đóng kết nối Chrome thì reset trạng thái để lần
+  bootstrap sau nối lại được thay vì treo vô hạn.
+- **HTTP body**: các handler inline (`/notify`, `/notify/upload`, `/doorbell`, `/board`) có listener `error` —
+  client ngắt giữa body không còn ném lỗi.
+- **Gửi khung**: rect bị bỏ vì vượt cap sẽ ép **full-frame khung kế tiếp** (trước đây vùng đó giữ ảnh cũ tới
+  lần full định kỳ).
+- **Đa kết nối cùng id**: `ensureDeviceAsync` được tuần tự hoá theo id — không còn tạo 2 Chromium target chồng lấn.
+- **Sửa lỗi kiểm tra**: gỡ import trùng trong `notifications.test.ts` (typecheck đỏ); cập nhật integration test cho
+  `rwv.quality` (thêm 21/10) và tab "home" bị đóng băng khi mở Frigate.
+- **Test integration ổn định**: harness cách ly dữ liệu theo từng server (`/data` dùng chung trước đây gây flaky),
+  cấp cổng riêng cho HTTPS/DIAL/SSDP (hết `EADDRINUSE`), tắt HTTPS trong test; `door.ts` nhận `DOOR_DATA_DIR`.
+  Kết quả cuối: **21/21 file, 39/39 test PASS**; 755 unit test + typecheck PASS.
+
 ## Sắp tới (chưa bump version)
 - **Chống RÚ (howling) khi gọi điện thoại ↔ P4 bằng HALF-DUPLEX THÍCH NGHI (voice switch) phía server**
   (`src/audioDuplex.ts` mới). Đo + nghe trên thiết bị: tiếng từ điện thoại xuống loa P4 **nhỏ, không nhạy**; tăng âm

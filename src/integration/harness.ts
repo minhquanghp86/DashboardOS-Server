@@ -61,7 +61,8 @@ export class TestServer {
   static async start(env: Record<string, string> = {}): Promise<TestServer> {
     const chrome = findChrome();
     if (!chrome) throw new Error('Khong tim thay Chromium (dat CHROME_EXECUTABLE)');
-    const [wsPort, healthPort, debugPort] = [await freePort(), await freePort(), await freePort()];
+    const [wsPort, healthPort, debugPort, dialPort, ssdpPort] =
+      [await freePort(), await freePort(), await freePort(), await freePort(), await freePort()];
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rwv-itest-'));
     const proc = spawn(process.execPath, [path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs'), path.join(ROOT, 'src', 'index.ts')], {
       cwd: dataDir,
@@ -70,8 +71,32 @@ export class TestServer {
       env: {
         ...process.env,
         WS_PORT: String(wsPort), HEALTH_PORT: String(healthPort), DEBUG_PORT: String(debugPort),
+        // (04/12/2026) Moi server mot cong rieng: 18443/56790/1900 co dinh gay EADDRINUSE khi server truoc chua kip
+        // nha cong -> test flaky. HTTPS khong can cho integration (tat), DIAL/SSDP dung cong trong.
+        HTTPS_PORT: '0', DIAL_PORT: String(dialPort), DIAL_SSDP_PORT: String(ssdpPort),
         CHROME_EXECUTABLE: chrome, USER_DATA_DIR: path.join(dataDir, 'pw'),
         LAUNCHER_CONFIG_FILE: path.join(dataDir, 'launcher.json'), TUNING_FILE: path.join(dataDir, 'tuning.json'),
+        // (04/12/2026) Cach ly DU LIEU cho tung test server. Neu may chay co /data (vd .126) thi măc dinh moi file
+        // (notices/dnd/call-log/alarms/board/panel-prefs...) dung CHUNG -> test chay song song ghi de nhau, flaky.
+        NOTICES_FILE: path.join(dataDir, 'rwv-notices.json'),
+        DND_FILE: path.join(dataDir, 'rwv-dnd.json'),
+        CALL_LOG_FILE: path.join(dataDir, 'rwv-call-log.json'),
+        ALARMS_FILE: path.join(dataDir, 'rwv-alarms.json'),
+        BOARD_FILE: path.join(dataDir, 'rwv-board.json'),
+        CALENDAR_FILE: path.join(dataDir, 'rwv-calendars.json'),
+        IPTV_FILE: path.join(dataDir, 'rwv-iptv.json'),
+        LOCK_BRIGHT_FILE: path.join(dataDir, 'rwv-lock-bright.json'),
+        LOCK_WIDGETS_FILE: path.join(dataDir, 'rwv-lock-widgets.json'),
+        PANEL_PREFS_FILE: path.join(dataDir, 'rwv-panel-prefs.json'),
+        PHONES_FILE: path.join(dataDir, 'rwv-phones.json'),
+        PUSH_FILE: path.join(dataDir, 'rwv-push.json'),
+        SOUND_FILE: path.join(dataDir, 'rwv-sound.json'),
+        TELEGRAM_FILE: path.join(dataDir, 'rwv-telegram.json'),
+        CHAT_DIR: path.join(dataDir, 'rwv-chat'),
+        DOOR_DATA_DIR: path.join(dataDir, 'door-data'),
+        TLS_DIR: path.join(dataDir, 'tls'),
+        PHOTOS_DIR: path.join(dataDir, 'photos'),
+        MEDIA_DIR: path.join(dataDir, 'media'),
         CCR_REFRESH_MS: '0',
         ...env,
       },

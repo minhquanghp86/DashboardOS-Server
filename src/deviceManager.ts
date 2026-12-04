@@ -8,7 +8,7 @@
 import { CDPSession } from "playwright-core";
 import sharp from "sharp";
 import { DeviceConfig, deviceConfigsEqual } from "./config.js";
-import { getRoot } from "./cdpRoot.js";
+import { dropCdpSession, getRoot } from "./cdpRoot.js";
 import { FrameProcessor } from "./frameProcessor.js";
 import { DeviceBroadcaster } from "./broadcaster.js";
 import { hash32 } from "./util.js";
@@ -253,6 +253,8 @@ interface Tab {
   label: string;
   url: string;
   targetId: string;
+  /** (04/12/2026) Giu sessionId de don cache CDP khi dong tab (truoc day ro ri theo uptime). */
+  sessionId: string;
   session: CDPSession;
   /** Id script Shell da dang ky qua Page.addScriptToEvaluateOnNewDocument — de go/thay khi homeUrl doi. */
   launcherScriptId?: string;
@@ -1268,6 +1270,20 @@ function isHaUrl(dev: DeviceSession, url: string): boolean {
  * ke ca khi tab do dang o mot trang con khac cua HA — dung yeu cau ban dau cua nut nay.
  */
 export function navigateToUrl(dev: DeviceSession, url: string): Promise<void> {
+  // (04/12/2026) Chi cho phep http/https. Truoc day OpenURL tu WS co the mo file:///etc/passwd (Chrome mount /data,
+  // /media) => ro ri file qua khung hinh. URL nguoi dung nhap da bi chan tuong tu o handleUserEnteredUrl.
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    console.warn(`[nav] ${dev.deviceId}: bo qua URL khong hop le: ${String(url).slice(0, 80)}`);
+    return Promise.resolve();
+  }
+  // (04/12/2026) Cho phep data: (trang test noi bo khong doc duoc file he thong); van CHAN file:/javascript:/... .
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:' && parsed.protocol !== 'data:') {
+    console.warn(`[nav] ${dev.deviceId}: bo qua URL scheme "${parsed.protocol}" (chi http/https/data)`);
+    return Promise.resolve();
+  }
   // (30/09/2026) Dang TRUYEN YouTube TV ma thiet bi vua noi lai (vd P4 qua tai khi phat video 720p, WS nghen roi tu
   // noi lai): firmware tu gui OpenURL (trang chu) ngay khi noi -> truoc day keo man hinh ve HA, video van phat o tab
   // nen, dien thoai van tuong dang truyen nen khong mo lai (log that 30/09 11:42). Bo qua OpenURL trong 8 s sau khi noi
@@ -2797,6 +2813,8 @@ function closeTab(dev: DeviceSession, key: string, reason = 'qua so tab toi da')
   const root = getRoot() as unknown as CDPRoot;
   tab.session.send('Page.stopScreencast').catch(() => { });
   root?.send('Target.closeTarget', { targetId: tab.targetId }).catch(() => { });
+  // (04/12/2026) Don session CDP cua tab (Map sessions truoc day chi them, khong bao gio xoa).
+  dropCdpSession(tab.sessionId);
   console.log(`[app] ${dev.deviceId}: dong tab "${key}" (${tab.kind}, ${reason})`);
   syncMediaPlaying(dev);
 }
@@ -2846,7 +2864,7 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
   );
 
   const tab: Tab = {
-    key, kind, label, url: '', targetId, session, pinned,
+    key, kind, label, url: '', targetId, sessionId, session, pinned,
     screencastOn: false,
     // Radio/Nhac: duoc phep tiep tuc keu KHI KHONG active (the "Dang phat" trong thanh trang thai dung duoc).
     // (14/10/2026) + Media (nhac tu thu muc HA / the nho) — nghe tiep khi sang ung dung khac.
@@ -3190,7 +3208,20 @@ async function getRealChromeUserAgentAsync(session: CDPSession): Promise<string 
 // ============================================
 // MAIN
 // ============================================
-export async function ensureDeviceAsync(id: string, cfg: DeviceConfig): Promise<DeviceSession> {
+// (04/12/2026) Tuan tu hoa theo id: 2 ket noi trung id (vd firmware reconnect trong luc ket noi cu chua dong) truoc
+// day chay song song -> tao 2 Chromium target, cai sau ghi de -> ro ri target/renderer va lech MAX_DEVICES.
+const ensuringById = new Map<string, Promise<DeviceSession>>();
+export function ensureDeviceAsync(id: string, cfg: DeviceConfig): Promise<DeviceSession> {
+  const prev = ensuringById.get(id);
+  if (prev) return prev.then(() => ensureDeviceAsync(id, cfg));
+  const p = ensureDeviceAsyncInner(id, cfg).finally(() => {
+    if (ensuringById.get(id) === p) ensuringById.delete(id);
+  });
+  ensuringById.set(id, p);
+  return p;
+}
+
+async function ensureDeviceAsyncInner(id: string, cfg: DeviceConfig): Promise<DeviceSession> {
   const root = getRoot() as unknown as CDPRoot;
   if (!root) throw new Error("CDP not ready");
 
@@ -4293,6 +4324,7 @@ async function deleteDeviceAsync(device: DeviceSession) {
   for (const tab of device.tabs.values()) {
     try { await tab.session.send("Page.stopScreencast").catch(() => { }); } catch { }
     try { await root?.send("Target.closeTarget", { targetId: tab.targetId }); } catch { }
+    dropCdpSession(tab.sessionId);
   }
   device.tabs.clear();
   console.log(`[device] Device ${device.deviceId} deleted [${devices.size}/${MAX_DEVICES} slots used]`);

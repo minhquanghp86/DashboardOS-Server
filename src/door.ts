@@ -26,7 +26,9 @@ import type { FrameSink } from './mkvLive.js';
 import { ControlField, DeviceEventKind, DoorState, MsgType, parseDeviceEventPacket } from './protocol.js';
 import { telegramNotify, tgText } from './telegram.js';
 
-const DATA_DIR = fs.existsSync('/data') ? '/data' : path.join(process.cwd(), 'data');
+// (04/12/2026) Cho phep test cach ly: DOOR_DATA_DIR tro vao thu muc tam (truoc day luon dung /data neu co,
+// cac test server dung chung rwv-door.json -> danh sach panel dinh du lieu cua test khac).
+const DATA_DIR = process.env.DOOR_DATA_DIR || (fs.existsSync('/data') ? '/data' : path.join(process.cwd(), 'data'));
 const SNAP_DIR = path.join(DATA_DIR, 'rwv-door');
 // (14/10/2026) Cai dat chuong (tab "Gọi" trong Dashboard -> Chuong cong): man do chuong (rong = theo firmware / moi man),
 // thoi gian do chuong, thoi gian mo cong. Luu /data/rwv-door.json.

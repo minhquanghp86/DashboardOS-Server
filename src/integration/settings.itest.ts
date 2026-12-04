@@ -126,7 +126,8 @@ it('Cai dat: doc thuc the cua DUNG man hinh (theo MAC), doi cai dat -> HA nhan d
 
   // Muc cua addon "Man hinh cho hien anh": server luu rieng man hinh nay, khong goi HA
   // (14/10/2026) Man hinh cho / khoa -> nhom 'lock' (07/10); them 2 muc YouTube (2.9.132).
-  expect(d.panel.filter((x: any) => x.sec === 'screen').map((x: any) => x.id)).toEqual(['rwv.morning', 'rwv.cast', 'rwv.yt_skip_ads', 'rwv.yttv_guest', 'rwv.cast_name']);
+  // (04/12/2026) rwv.quality duoc them tu 21/10 (dat dau danh sach) — cap nhat ky vong da cu.
+  expect(d.panel.filter((x: any) => x.sec === 'screen').map((x: any) => x.id)).toEqual(['rwv.quality', 'rwv.morning', 'rwv.cast', 'rwv.yt_skip_ads', 'rwv.yttv_guest', 'rwv.cast_name']);
   expect(d.panel.filter((x: any) => x.sec === 'lock').map((x: any) => x.id)).toEqual(expect.arrayContaining(['rwv.saver_idle', 'rwv.saver_photos', 'rwv.photo_interval']));
   expect(d.panel.filter((x: any) => x.sec === 'frame').map((x: any) => x.id)).toEqual(['rwv.photo_effect', 'rwv.photo_fit',
     'rwv.photo_order', 'rwv.photo_source', 'rwv.photo_clock', 'rwv.photo_info', 'rwv.gphotos_url']);

@@ -55,8 +55,14 @@ it('thong bao: the noi + lich su, Khong lam phien chan thuong/cho khan, cham the
   await srv.evaluate(ha, `window.__rwvControl(${JSON.stringify(JSON.stringify({ ntOpen: id }))})`);
   await dev.waitFor(() => dev!.currentUrls().some((u) => u.includes('/weather.html')), 10_000, 'mo ung dung cua thong bao');
   const weather = await srv.waitPage((u) => u.includes('/weather.html'));
-  await sleep(500);
-  expect((await srv.evaluate<{ t: string }[]>(weather, 'window.__rwvLastState.nt')).map((n) => n.t)).toEqual(['Chuông cửa', 'Nhắc việc']);
+  // (04/12/2026) Tab moi chua chac da chay xong script Shell -> cho __rwvLastState xuat hien (test song song tai nang
+  // lam 500 ms khong du; truoc day doc thang -> TypeError "reading 'nt'").
+  let nt: { t: string }[] | undefined;
+  for (let i = 0; i < 40 && !nt; i++) {
+    nt = await srv.evaluate<{ t: string }[] | undefined>(weather, 'window.__rwvLastState && window.__rwvLastState.nt');
+    if (!nt) await sleep(150);
+  }
+  expect((nt ?? []).map((n) => n.t)).toEqual(['Chuông cửa', 'Nhắc việc']);
 
   // Xoa het
   await srv.evaluate(weather, `window.__rwvControl('{"ntClear":1}')`);
