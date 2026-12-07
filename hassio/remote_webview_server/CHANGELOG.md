@@ -1,3 +1,20 @@
+## V2.9.335 (07/12/2026) — bỏ qua quảng cáo YouTube không bị chặn
+
+- **Sửa màn “Trình chặn quảng cáo vi phạm Điều khoản dịch vụ”** (ảnh người dùng gửi 07/12): trợ giúp YouTube
+  (`src/youtubeHelper.ts`, tách khỏi `deviceManager`) **không còn tua `video.currentTime`**, không `.click()` bằng
+  script (YouTube kiểm `isTrusted`) và không ẩn/xoá phần tử quảng cáo. Nay chỉ **đọc DOM**, rồi bấm nút “Bỏ qua” /
+  đóng banner **chỉ khi nút đang hiện thật**, bằng **chuột thật** qua CDP (`Input.dispatchMouseEvent` →
+  `isTrusted = true`) tại tâm nút; kiểm cả kích thước, `opacity`, `display/visibility`, `aria-disabled` và
+  `elementFromPoint` (không bấm xuyên lớp che).
+- **Gặp màn chặn** (YouTube đã gắn cờ từ trước): tự bấm **“Cho phép quảng cáo trên YouTube”** — không bấm
+  “Dùng thử YouTube Premium” — rồi bấm play nếu video còn đứng; xem tiếp ngay, không cần thao tác tay.
+- Giãn cách chống bấm dồn: Bỏ qua 1,2 s · đóng banner 4 s · màn chặn 30 s · chế độ khách 5 s · play 3 s.
+- Chỉ xử lý tab YouTube **đang hiện** (như trước); không đụng tab khác.
+- Test: typecheck PASS, **765 unit** (thêm `src/youtubeHelper.test.ts` — 9 bài: ưu tiên màn chặn, giãn cách, chỉ bấm
+  play sau màn chặn, JS không tua/không `.click()`); kiểm bằng Chromium thật với DOM giả lập (toạ độ nút, nút ẩn/bị che,
+  `isTrusted`) và **trên P4 thật**: tiêm DOM giả → 3 lần bấm “Bỏ qua” + 1 lần bấm “Cho phép quảng cáo”, tất cả
+  `isTrusted = true`, video vẫn phát.
+
 ## V2.9.334 (04/12/2026) — P0-6 proxy IPTV + vệ sinh DIAL/store
 
 - **P0-6 — chặn SSRF qua proxy IPTV**: `/iptv/p` + `/iptv/probe` chỉ phục vụ URL thuộc **host đã cấu hình**

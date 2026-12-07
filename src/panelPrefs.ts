@@ -206,7 +206,7 @@ export class PanelPrefsStore {
       sel('rwv.photo_interval', 'lock', 'Đổi ảnh sau', INTERVAL_CHOICES, f.intervalS, `${f.intervalS} giây`),
       sw('rwv.morning', 'screen', 'Chào buổi sáng', this.morning(dev, d.morning), 'Camera thấy người buổi sáng → mở “Hôm nay”'),
       sw('rwv.cast', 'screen', 'Nhận truyền YouTube', this.cast(dev, d.cast ?? true), 'Hiện trong nút truyền của app YouTube (cùng WiFi)'),
-      sw('rwv.yt_skip_ads', 'screen', 'Tự bỏ qua quảng cáo YouTube', this.ytSkipAds(dev), 'Bấm “Bỏ qua” / tua hết quảng cáo video'),
+      sw('rwv.yt_skip_ads', 'screen', 'Tự bỏ qua quảng cáo YouTube', this.ytSkipAds(dev), 'Bấm “Bỏ qua” khi nút hiện (không tua, không ẩn quảng cáo); gặp màn chặn thì tự bấm “Cho phép quảng cáo”'),
       sw('rwv.yttv_guest', 'screen', 'YouTube TV: chế độ khách', this.ytTvGuest(dev), 'Tự chọn “Xem ở chế độ khách” khi hỏi tài khoản'),
       { id: 'rwv.cast_name', kind: 'text', group: 'panel', sec: 'screen', label: 'Tên khi truyền', maxLength: 40, on: true,
         value: this.castName(dev), hint: '' },

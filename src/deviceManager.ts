@@ -46,6 +46,7 @@ import { getHaLocation, haLocationCached } from "./haLocation.js";
 import { HomeLayout, resolveLayout } from "./homeLayout.js";
 import { ControlField, DeviceEventKind, DeviceStateInfo, Encoding, VoiceState, FRAME_HEADER_BYTES, TILE_HEADER_BYTES, parseDeviceStatePacket } from "./protocol.js";
 import { tvSwipeKeys, TV_KEY_CODE } from "./gestures.js";
+import { YT_TICK_MS, YtClickState, YtProbe, newYtClickState, planYtClicks, ytHelperJs, ytPointOf } from "./youtubeHelper.js";
 
 // ── Type-safe interface cho CDP root (thay thế cast `any`) ────────────────────
 interface CDPRoot {
@@ -4243,21 +4244,11 @@ export function runAdaptiveTick(): void {
   }
 }
 
-// (13/10/2026) TRO GIUP YOUTUBE tren tab DANG HIEN (moi 1,5 s; chi khi tab la YouTube / YouTube TV). Truoc day da co o
-// 2.9.130 nhung bi hoan tac cung 2.9.130 (ly do hoan tac la phan Wi-Fi, khong phai phan nay).
-//  - Tu bo qua quang cao (tuy chon "Tự bỏ qua quảng cáo YouTube"): bam "Bo qua" neu co, va tua quang cao toi cuoi —
-//    do that 09/10 gap quang cao KHONG co nut va dai toi 159 s; .click() khong an voi mot so mau nut.
-//  - YouTube TV hoi chon tai khoan (tuy chon "YouTube TV: chế độ khách"): CHAM THAT (CDP Input.dispatchMouseEvent) vao
-//    "Xem ở chế độ khách" vi YouTube TV dieu khien bang phim, .click() khong an (do that 09/10).
-function ytHelperJs(skip: boolean, guest: boolean): string {
-  return `(()=>{const o={};const h=location.hostname;if(!/(^|\\.)youtube\\.com$/.test(h))return o;
-const ad=!!(document.querySelector('.ad-showing,.ad-interrupting')||document.querySelector('.ytp-ad-player-overlay'));
-const v=document.querySelector('video');
-if(${skip}&&ad&&v&&isFinite(v.duration)&&v.duration>0.5&&v.currentTime<v.duration-0.3){v.currentTime=v.duration-0.1;o.seek=1}
-if(${skip}&&ad){for(const b of document.querySelectorAll('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button,.ytm-skip-ad-button,.ytp-ad-overlay-close-button')){try{b.click();o.skip=1}catch(e){}}}
-if(${guest}&&location.pathname.indexOf('/tv')===0){const g=[...document.querySelectorAll('ytlr-button-renderer')].find(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&/ch\u1ebf \u0111\u1ed9 kh\u00e1ch|guest/i.test(e.textContent||'')});
-if(g){const r=g.getBoundingClientRect();o.guest=[Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)]}}return o})()`;
-}
+// (13/10/2026, sua 07/12/2026) TRO GIUP YOUTUBE tren tab DANG HIEN (moi 1,5 s; chi khi tab la YouTube / YouTube TV).
+// Chi DOC DOM + bam bang chuot THAT (CDP Input.dispatchMouseEvent -> isTrusted=true) tai toa do nut dang hien;
+// KHONG tua currentTime, KHONG an/xoa quang cao. Ly do + chi tiet: src/youtubeHelper.ts (YouTube chan man
+// "Trinh chan quang cao vi pham Dieu khoan" khi phat hien tua / bam khong phai nguoi that).
+const ytClick = new Map<string, YtClickState>();
 const ytLast = new Map<string, number>();
 // (14/10/2026) Chong chong luot + gioi han thoi gian: tab YouTube treo thi Runtime.evaluate khong tra loi -> truoc day moi
 // 1,5 s lai them mot loi goi cho mai (ro bo nho, che khuat loi khac).
@@ -4269,6 +4260,13 @@ async function ytHelperTick(): Promise<void> {
   ytBusy = true;
   try { await ytHelperTickInner(); } finally { ytBusy = false; }
 }
+/** Bam chuot THAT tai toa do CSS px (isTrusted=true) — YouTube bo qua .click() cua script. */
+async function ytTrustedClick(tab: Tab, x: number, y: number): Promise<void> {
+  const base = { x, y, button: 'left' as const, clickCount: 1 };
+  await tab.session.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await tab.session.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base, buttons: 1 });
+  await tab.session.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base, buttons: 0 });
+}
 async function ytHelperTickInner(): Promise<void> {
   for (const dev of devices.values()) {
     const tab = dev.tabs.get(dev.activeTabKey);
@@ -4279,22 +4277,25 @@ async function ytHelperTickInner(): Promise<void> {
     try {
       const r = await ytTimeout(tab.session.send('Runtime.evaluate', {
         expression: ytHelperJs(skip, guest), returnByValue: true,
-      }), 3000) as { result?: { value?: { seek?: number; skip?: number; guest?: [number, number] } } };
-      const o = r?.result?.value ?? {};
-      if (o.guest) {
-        const [x, y] = o.guest;
-        const base = { x, y, button: 'left' as const, clickCount: 1 };
-        await tab.session.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base, buttons: 1 });
-        await tab.session.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base, buttons: 0 });
+      }), 3000) as { result?: { value?: YtProbe } };
+      const probe = r?.result?.value ?? {};
+      const now = Date.now();
+      const { actions, state } = planYtClicks(probe, ytClick.get(dev.deviceId) ?? newYtClickState(), now);
+      ytClick.set(dev.deviceId, state);
+      for (const a of actions) {
+        const pt = ytPointOf(probe, a);
+        if (pt) await ytTrustedClick(tab, pt[0], pt[1]);
       }
-      if ((o.seek || o.skip || o.guest) && Date.now() - (ytLast.get(dev.deviceId) ?? 0) > 20_000) {
-        ytLast.set(dev.deviceId, Date.now());
-        console.log(`[youtube] ${dev.deviceId}: ${o.guest ? 'chon che do khach' : 'bo qua quang cao'}`);
+      if (actions.length && now - (ytLast.get(dev.deviceId) ?? 0) > 20_000) {
+        ytLast.set(dev.deviceId, now);
+        const what = actions.includes('wall') ? 'gap man chan quang cao -> bam "Cho phep quang cao"'
+          : actions.includes('guest') ? 'chon che do khach' : actions.includes('play') ? 'phat tiep sau man chan' : 'bo qua quang cao';
+        console.log(`[youtube] ${dev.deviceId}: ${what}`);
       }
     } catch { /* tab dang tai / dong */ }
   }
 }
-setInterval(() => { ytHelperTick().catch(() => { }); }, 1500).unref?.();
+setInterval(() => { ytHelperTick().catch(() => { }); }, YT_TICK_MS).unref?.();
 
 // (14/09/2026) GD2: dinh ky xin MOI thiet bi bao so lieu decode (FrameStats).
 // Thiet bi chi tra loi khi duoc hoi, nen khong hoi thi khong co so lieu de do.
