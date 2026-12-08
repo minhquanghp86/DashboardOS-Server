@@ -4559,6 +4559,19 @@ export async function screenMedia(id: string): Promise<{ k: string; l: string; a
 }
 
 const MEDIA_APP_KINDS = new Set(['youtube', 'yttv', 'music', 'radio', 'iptv', 'media', 'tiktok', 'vtvgo']);
+
+/**
+ * (08/12/2026) Có nên gửi tiếng Chrome xuống màn `id` không. `CCR_MIRROR_AUDIO` mặc định TẮT từ 2.9.325
+ * (tránh tiếng trình duyệt 24/7), nhưng người dùng vẫn cần tiếng YouTube/IPTV/Media. Nay chỉ mở khi có
+ * tab media đang phát (kể cả tab nền) hoặc tab đang hiện là ứng dụng media — không mở cho trang web thường.
+ */
+export function webAudioWanted(id: string): boolean {
+  const dev = devices.get(id);
+  if (!dev) return false;
+  for (const t of dev.tabs.values()) if (t.mediaPlaying && MEDIA_APP_KINDS.has(t.kind)) return true;
+  const a = dev.tabs.get(dev.activeTabKey);
+  return !!a && MEDIA_APP_KINDS.has(a.kind);
+}
 const MEDIA_KEYS: Record<string, { key: string; code: number }> = {
   next: { key: 'MediaTrackNext', code: 176 }, prev: { key: 'MediaTrackPrevious', code: 177 },
 };

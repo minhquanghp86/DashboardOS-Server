@@ -29,7 +29,7 @@
 //     `kb/s` = tong byte THAT SU giao cho socket trong cua so / thoi gian cua so (1 KB = 1000 B, khop voi cach noi
 //     "32 KB/s" = 32.000 B/s cua 16 kHz mono s16le).
 // Nho mot cong duy nhat, "gui trung" tro thanh mot loi duy nhat co the dem duoc (`blocked`) thay vi mot gia thuyet.
-import { broadcaster } from './deviceManager.js';
+import { broadcaster, webAudioWanted } from './deviceManager.js';
 
 /** Nguon gui PCM xuong loa man — moi nguon co mot bo dem rieng trong dong `[audiosrc]`. */
 export type AudioSource = 'speaker' | 'device' | 'loop' | 'web';
@@ -91,9 +91,11 @@ export function voiceHeld(dev: string): boolean { return callHold.has(dev); }
  */
 export function sendPanelAudio(dev: string, frame: Buffer, src: AudioSource = 'speaker'): boolean {
   const now = Date.now();
-  // (01/11/2026) Tieng Chrome/PulseAudio CHI gui khi duoc BAT TUONG MINH (CCR_MIRROR_AUDIO=1).
+  // (01/11/2026) Tieng Chrome/PulseAudio chi gui khi duoc BAT TUONG MINH (CCR_MIRROR_AUDIO=1).
   // Mac dinh TAT: truoc day P4 phat tieng cua trinh duyet 24/7 du khong co cuoc goi/app nao mo.
-  if (src === 'web' && !MIRROR_AUDIO) return false;
+  // (08/12/2026) Ngoai le: dang co tab media phat (YouTube/IPTV/Media/Radio...) -> van gui, de nguoi dung
+  // xem video co tieng; trang web thuong/tieng nen khong bi gui.
+  if (src === 'web' && !MIRROR_AUDIO && !webAudioWanted(dev)) return false;
   if (src === 'web' && (callHold.has(dev) || now - (lastVoiceAt.get(dev) ?? -Infinity) <= VOICE_GRACE_MS)) {
     blocked++;                                     // tieng Chrome KHONG duoc xen vao loa dang co tieng nguoi
     return false;

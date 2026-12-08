@@ -1,3 +1,14 @@
+## V2.9.336 (08/12/2026) — tiếng YouTube/Media trở lại (chỉ khi đang phát media)
+
+- **Sửa “mất tiếng YouTube / phát đa phương tiện” trên P4**: từ 2.9.325 tiếng Chrome mặc định **TẮT**
+  (`CCR_MIRROR_AUDIO`), nên loa im khi xem YouTube/Media. Nay `sendPanelAudio(..., 'web')` **chỉ mở thêm** khi màn
+  đang có **tab media đang phát** (YouTube / YouTube TV / IPTV / Media / Radio / Music / TikTok / VTVGo — kể cả tab
+  nền) hoặc tab đang hiện là ứng dụng media. Trang web thường và tiếng nền vẫn không gửi.
+- Giữ nguyên luật ưu tiên tiếng người: màn đang gọi/đang đo (`holdVoice`) hoặc vừa nhận tiếng người ≤ 250 ms thì
+  tiếng Chrome bị chặn.
+- Kiểm trên P4 thật: mở YouTube → `[audiosrc] web≈124–126 khung/5 s, ~32 KB/s`, thiết bị `[audio-diag]` 700
+  khung/30 s; mic (AEC tắt) thấy tiếng loa (RMS −34 dBFS so với nền −39,6). Typecheck PASS.
+
 ## V2.9.335 (07/12/2026) — bỏ qua quảng cáo YouTube không bị chặn
 
 - **Sửa màn “Trình chặn quảng cáo vi phạm Điều khoản dịch vụ”** (ảnh người dùng gửi 07/12): trợ giúp YouTube
