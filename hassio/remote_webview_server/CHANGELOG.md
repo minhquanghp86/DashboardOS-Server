@@ -1,3 +1,15 @@
+## V2.9.337 (08/12/2026) — “Đóng tất cả” đóng thật; “Quay lại” đóng lớp trên cùng
+
+- **Gần đây → Đóng tất cả**: trước đây vòng lặp bỏ qua tab **đang hiện** (`k !== dev.activeTabKey`), nên ứng dụng vừa
+  mở vẫn còn sau khi bấm. Nay chuyển về Home (ghim) rồi đóng **tất cả tab không ghim**, kể cả tab đang hiện;
+  `Target.closeTarget` + xoá CDP session + xoá ghost → không còn renderer/âm thanh chạy ngầm.
+- **Đóng MỘT ứng dụng đang hiện** (thẻ trong Gần đây) cũng đóng thật (trước đây bỏ qua tab đang hiện).
+- **Quay lại (vuốt từ mép)** khi **bảng thông báo / Gần đây** đang mở: đóng lớp trên cùng trước, không điều hướng trang
+  bên dưới; lần vuốt tiếp mới là back của trang (ví dụ YouTube). Shell thêm `backLayer()`; `goBack()` gọi nó trước khi
+  `Page.getNavigationHistory`.
+- Test trên P4 thật: back đóng bảng thông báo (URL YouTube giữ nguyên); back đóng Gần đây; Đóng tất cả khi IPTV đang
+  mở → chỉ còn `home`, **0 target** youtube/iptv; đóng app đang hiện → target biến mất. Typecheck + 765 unit PASS.
+
 ## V2.9.336 (08/12/2026) — tiếng YouTube/Media trở lại (chỉ khi đang phát media)
 
 - **Sửa “mất tiếng YouTube / phát đa phương tiện” trên P4**: từ 2.9.325 tiếng Chrome mặc định **TẮT**

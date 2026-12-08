@@ -1421,12 +1421,17 @@ function handleMenuControl(id: string, payload: unknown, from?: Tab): void {
   // (26/09/2026 OS-3) Man hinh "Gan day": mo (chup anh tab dang hien truoc), dong mot ung dung, dong tat ca.
   if (msg?.recents) { showRecents(dev, true).catch(() => { }); return; }
   if (typeof msg?.close === 'string' || msg?.closeAll) {
-    const keys = msg.closeAll ? [...dev.tabs.keys()] : [msg.close as string];
     dev.tabOps.run(async () => {
-      if (msg.closeAll) dev.closedRecents?.clear(); else dev.closedRecents?.delete(msg.close as string);
+      const closeAll = !!msg.closeAll;
+      if (closeAll) dev.closedRecents?.clear(); else dev.closedRecents?.delete(msg.close as string);
+      // (08/12/2026) DONG THUC SU: ke ca tab DANG HIEN. Truoc day bo qua dev.activeTabKey nen ung dung vua mo
+      // van con sau "Dong tat ca". Chuyen ve Home (ghim) truoc, roi dong target CDP cua tung tab (khong chi an the).
+      const active = dev.tabs.get(dev.activeTabKey);
+      if (active && !active.pinned) await openAppNow(dev, 'home');
+      const keys = closeAll ? [...dev.tabs.keys()] : [msg.close as string];
       for (const k of keys) {
         const t = dev.tabs.get(k);
-        if (t && !t.pinned && k !== dev.activeTabKey) closeTab(dev, k, 'nguoi dung dong o Gan day');
+        if (t && !t.pinned) closeTab(dev, k, closeAll ? 'nguoi dung dong tat ca o Gan day' : 'nguoi dung dong o Gan day');
       }
       pushDeviceStateToPage(dev);
       await showRecents(dev, false);
@@ -2151,7 +2156,19 @@ export function goBack(dev: DeviceSession): void {
   dev.tabOps.run(async () => {
     if (devices.get(dev.deviceId) !== dev) return;
     const tab = dev.tabs.get(dev.activeTabKey);
-    if (!tab || tab.key === '__system') return;
+    if (!tab) return;
+    // (08/12/2026) LOP TREN CUNG: bang thong bao / "Gan day" dang mo -> "Quay lai" dong lop do truoc, khong
+    // dieu huong trang ben duoi (vi du dang xem YouTube ma mo bang thong bao: back lan 1 dong bang, lan 2 moi
+    // la back cua YouTube). Shell tra true = da dong lop phu.
+    const layer = await tab.session.send('Runtime.evaluate', {
+      expression: 'window.__rwvShell && window.__rwvShell.backLayer ? window.__rwvShell.backLayer() : false',
+      returnByValue: true,
+    }).catch(() => null) as { result?: { value?: unknown } } | null;
+    if (layer?.result?.value === true) {
+      console.log(`[app] ${dev.deviceId}: quay lai -> dong lop phu (bang thong bao / Gan day)`);
+      return;
+    }
+    if (tab.key === '__system') return;
     // (01/10/2026) YouTube TV chi nghe phim remote: dang trong video / tim kiem... (hash khac "#/") -> phim Back (Escape,
     // do that: tu #/watch ve #/); dang o trang chu YouTube TV -> ra man hinh chinh nhu ung dung tren dien thoai.
     if (tab.kind === 'yttv') {

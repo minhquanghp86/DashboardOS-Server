@@ -1198,6 +1198,14 @@ interface Notice { id: number; t: string; m: string; p: 'normal' | 'high' | 'cri
      */
     home() { closeRecents(); closeShade(true); },
     isOpen() { return shadeVisible > 0; },
+    isRecentsOpen() { return !!recentsEl; },
+    /** (08/12/2026) "Quay lai" (cu chi tu mep): dong lop DANG MO o tren cung (bang thong bao -> Gan day),
+     *  tra true = da dong lop phu; false = khong co lop phu, server moi dieu huong trang ben duoi. */
+    backLayer(): boolean {
+      if (shadeVisible > 0) { closeShade(true); return true; }
+      if (recentsEl) { closeRecents(); return true; }
+      return false;
+    },
     alarm,
     voice,
     saverPhoto,
