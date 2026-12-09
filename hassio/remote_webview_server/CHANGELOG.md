@@ -1,3 +1,15 @@
+## V2.9.338 (09/12/2026) — bàn phím ảo: khoảng cách, căn hàng, giao diện
+
+- **Thiết kế lại bàn phím ảo** (`KIOSK_KEYBOARD_SCRIPT`): nền tối kính mờ, phím có khe **8px**, bo góc 10px, viền và đổ
+  bóng nhẹ, font theo chiều cao màn (`clamp`), trạng thái nhấn rõ. Trước đây phím sát nhau (gap 2–3px), chữ to, nhìn thô.
+- **Căn hàng chuẩn**: hàng 1 đủ 10 phím; hàng 2 có 9 phím **lùi nửa phím** (cùng bề rộng phím); hàng 3 shift + 7 chữ +
+  backspace (1,5 đơn vị); hàng 4 phím chức năng + space 2 đơn vị. Trước đây mỗi hàng chia đều theo số phím nên hàng trên
+  bị lệch và các cột không thẳng.
+- **Sửa “Mở màn hình” từ Dashboard** (từ trước): chỉ `setSaver(false)` tắt đèn firmware nhưng không ẩn lớp màn hình
+  chờ/khoá của Shell; nay dùng `noteActivity()` để ẩn cả lớp đó.
+- Kiểm trên P4 thật (chụp tab 1024×600, cả default/shift/symbols): không hàng nào tràn, hàng 2 lệch **50px = nửa phím**,
+  phím **93×64px**, khe 8px; phím chức năng (shift/backspace/enter/space) đúng tỉ lệ.
+
 ## V2.9.337 (08/12/2026) — “Đóng tất cả” đóng thật; “Quay lại” đóng lớp trên cùng
 
 - **Gần đây → Đóng tất cả**: trước đây vòng lặp bỏ qua tab **đang hiện** (`k !== dev.activeTabKey`), nên ứng dụng vừa

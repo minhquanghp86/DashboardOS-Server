@@ -772,48 +772,42 @@ const KIOSK_KEYBOARD_SCRIPT = `(function(){
       var st=document.createElement('style');
       st.id='kiosk-vkb-style';
       st.textContent=
-        '#kiosk-vkb-container{position:fixed !important;top:auto !important;bottom:-200vh !important;box-sizing:border-box !important;padding-bottom:env(safe-area-inset-bottom,0px) !important;max-height:100% !important;'+
-        'left:0 !important;right:0 !important;margin:0 auto !important;'+
+        '#kiosk-vkb-container{position:fixed !important;top:auto !important;bottom:-200vh !important;left:0 !important;right:0 !important;margin:0 auto !important;'+
         'width:'+VKB_WIDTH+' !important;height:'+VKB_HEIGHT+' !important;'+
-        'container-type:size;background:linear-gradient(180deg,rgba(72,79,92,.70),rgba(50,56,66,.78));'+
-        'backdrop-filter:blur(14px) saturate(130%);-webkit-backdrop-filter:blur(14px) saturate(130%);'+
-        'border-top:1px solid rgba(255,255,255,.10);z-index:2147483647;'+
-        'box-shadow:0 -8px 26px rgba(0,0,0,.40);'+
-        'display:flex;flex-direction:column;padding:6px;box-sizing:border-box;'+
-        'user-select:none;-webkit-user-select:none;font-family:sans-serif;touch-action:manipulation;border:none;}'+
+        'box-sizing:border-box !important;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px)) !important;'+
+        'container-type:size;background:linear-gradient(180deg,rgba(34,39,49,.96),rgba(20,24,31,.98));'+
+        'backdrop-filter:blur(18px) saturate(125%);-webkit-backdrop-filter:blur(18px) saturate(125%);'+
+        'border-top:1px solid rgba(255,255,255,.09);z-index:2147483647;'+
+        'box-shadow:0 -12px 32px rgba(0,0,0,.55);'+
+        'display:flex;flex-direction:column;row-gap:8px;'+
+        'user-select:none;-webkit-user-select:none;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;touch-action:manipulation;border:none;'+
+        '--vkb-gap:8px;}'+
         '#kiosk-vkb-container:popover-open{display:flex;}'+
         '#kiosk-vkb-container.vkb-visible{bottom:0 !important;}'+
-        '@media (orientation:landscape){#kiosk-vkb-container{height:min(300px,56vh) !important;}.vkb-row{gap:clamp(2px,0.5vmin,5px) !important;margin-bottom:0 !important;}.vkb-key{font-size:clamp(18px,3.9vh,32px) !important;line-height:1 !important;}}'+
-        '.vkb-row{display:flex;justify-content:center;margin-bottom:0;width:100%;gap:clamp(3px,0.8vmin,6px);flex:1 1 0;min-height:0;}'+
-        '.vkb-row:last-child{margin-bottom:0;}'+
-        // (25/10/2026) Nen sang hon, phim BO GOC (10px) thay vi 2px, them do noi + hieu ung nhan phim.
-        // (25/10/2026) Nen SANG + BAN TRONG SUOT (kinh mo): phim sang, vien sang mong,
-        // backdrop-filter lam noi dung phia sau mo di nhung chu van doc duoc.
-        '.vkb-key{flex:1 1 0;min-width:0;box-sizing:border-box;background:rgba(126,136,152,.45);color:#f7f9fc;border:none;border-radius:10px;'+
-        'font-size:11.5cqh;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;'+
-        'box-shadow:0 2px 0 rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.22);'+
+        '@media (orientation:landscape){#kiosk-vkb-container{height:min(300px,56vh) !important;}}'+
+        '.vkb-row{display:flex;justify-content:center;align-items:stretch;gap:var(--vkb-gap);width:100%;flex:1 1 0;min-height:0;overflow:hidden;}'+
+        '.vkb-key{flex:0 0 calc((100% - 9 * var(--vkb-gap)) / 10 * var(--w,1));min-width:0;box-sizing:border-box;'+
+        'background:linear-gradient(180deg,rgba(255,255,255,.11),rgba(255,255,255,.035));color:#f2f6fc;'+
+        'border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:0;'+
+        'font-size:clamp(15px,3.5vh,22px);font-weight:500;line-height:1;'+
+        'display:flex;align-items:center;justify-content:center;cursor:pointer;'+
+        'box-shadow:0 2px 0 rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.10);'+
         'text-shadow:0 1px 2px rgba(0,0,0,.35);'+
-        'transition:transform .07s ease,filter .1s ease,box-shadow .07s ease;'+
+        'transition:transform .06s ease,background .1s ease,box-shadow .06s ease;'+
         'will-change:transform;-webkit-tap-highlight-color:transparent;}'+
-        '.vkb-key:active,.vkb-key.vkb-pressed{transform:translateY(2px) scale(.95);filter:brightness(1.55);'+
-        'background:rgba(168,178,194,.62);'+
-        'box-shadow:0 0 0 rgba(0,0,0,0),inset 0 2px 7px rgba(0,0,0,.45);}'+
-        '.vkb-key-layout{background:rgba(96,138,178,.50);color:#eef4fb;font-size:9cqh;}'+
-        '.vkb-key-special{background:rgba(104,146,120,.50);color:#eef4fb;font-size:11cqh;}'+
-        '.vkb-key-large-icon{font-size:15cqh;}'+
-        '.vkb-key-backspace{font-size:18cqh;}'+
-        '.vkb-key-hide{background:rgba(196,104,104,.52);color:#fdf0f0;font-size:12.5cqh;}'+
-        '.vkb-key-enter{background:rgba(233,84,32,.82);color:#fff;font-size:12.5cqh;'+
-        'box-shadow:0 2px 0 rgba(150,52,16,.85),inset 0 1px 0 rgba(255,255,255,.25);}'+
-        '.vkb-key-space{flex:3;}.vkb-key-arrow{flex:0.8;}'+
-        '.vkb-key-vn{font-size:8.5cqh !important;}'+
-        '.vkb-key-vn-on{background:rgba(60,152,74,.62) !important;color:#e6ffe9 !important;}'+
-        // (25/10/2026) che do hep cho man doc: phim rong hon, bo goc nho hon
-        '#kiosk-vkb-container.vkb-narrow{padding:4px;}'+
-        '#kiosk-vkb-container.vkb-narrow .vkb-row{gap:3px;margin-bottom:4px;}'+
-        '#kiosk-vkb-container.vkb-narrow .vkb-key{border-radius:7px;}'+
-        '#kiosk-vkb-container.vkb-narrow .vkb-key-space{flex:2.6;}'+
-        '#kiosk-vkb-container.vkb-narrow .vkb-key-arrow{flex:0.7;}';
+        '.vkb-key:active,.vkb-key.vkb-pressed{transform:translateY(1px) scale(.97);'+
+        'background:rgba(255,255,255,.22);box-shadow:inset 0 2px 8px rgba(0,0,0,.45);}'+
+        '.vkb-key-layout{background:linear-gradient(180deg,rgba(74,120,170,.55),rgba(52,88,128,.55));font-size:clamp(12px,2.6vh,16px);font-weight:600;}'+
+        '.vkb-key-special{background:linear-gradient(180deg,rgba(72,96,120,.55),rgba(50,68,88,.55));}'+
+        '.vkb-key-large-icon{font-size:clamp(18px,4.2vh,26px);}'+
+        '.vkb-key-backspace{font-size:clamp(18px,4.2vh,26px);}'+
+        '.vkb-key-hide{background:linear-gradient(180deg,rgba(180,78,78,.55),rgba(138,56,56,.55));font-size:clamp(14px,3vh,20px);}'+
+        '.vkb-key-enter{background:linear-gradient(180deg,rgba(240,98,42,.95),rgba(206,72,26,.95));color:#fff;font-size:clamp(15px,3.2vh,21px);'+
+        'box-shadow:0 2px 0 rgba(140,46,14,.9),inset 0 1px 0 rgba(255,255,255,.22);}'+
+        '.vkb-key-vn{font-size:clamp(11px,2.4vh,15px) !important;font-weight:700;letter-spacing:.02em;}'+
+        '.vkb-key-vn-on{background:linear-gradient(180deg,rgba(64,168,86,.75),rgba(40,128,60,.75)) !important;color:#eafff0 !important;}'+
+        '#kiosk-vkb-container.vkb-narrow{padding:6px;--vkb-gap:5px;}'+
+        '#kiosk-vkb-container.vkb-narrow .vkb-key{border-radius:7px;font-size:clamp(13px,3vh,18px);}';
       document.head.appendChild(st);
     }
     if(!keyboardContainer){
@@ -840,6 +834,10 @@ const KIOSK_KEYBOARD_SCRIPT = `(function(){
         btn.className='vkb-key';
         btn.textContent=(key==='Space')?'':key;
         btn.dataset.key=key;
+        var vw=1;
+        if(key==='Space') vw=2;
+        else if(['\\u21E7','\\u232B','?123','ABC','=\\u005C<','\\u23CE'].includes(key)) vw=1.5;
+        btn.style.setProperty('--w',String(vw));
         if(['?123','ABC','=\\u005C<'].includes(key)) btn.classList.add('vkb-key-layout');
         if(['\\u21E7','\\u232B','\\u25C4','\\u25BA','\\u21B9'].includes(key)) btn.classList.add('vkb-key-special');
         if(['\\u21E7','\\u21B9'].includes(key)) btn.classList.add('vkb-key-large-icon');
@@ -4644,7 +4642,9 @@ export async function screenAct(id: string, b: any): Promise<string | null> {
       return null;
     // ── Man hinh ──
     case 'wake':
-      dev.locked = false; setSaver(dev, false); dev.lastTouchMs = Date.now();
+      // (09/12/2026) Dung noteActivity: no an ca lop man hinh cho tren Shell. Truoc day chi setSaver() ->
+      // firmware tat den nhung lop khoa cua Shell van phu, bam "Mo man hinh" tu Dashboard khong thay gi.
+      noteActivity(dev, 'mo man hinh (trang Dashboard)');
       console.log(`${tag} mo man hinh (trang Dashboard)`);
       return null;
     case 'saver': case 'lock': {
