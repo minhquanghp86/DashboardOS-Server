@@ -30,6 +30,45 @@ export function mayBePlayingInBackground(t: TabPolicyView): boolean {
   return t.backgroundAudio && (t.mediaPlaying || !t.mediaKnown);
 }
 
+/** (16/12/2026) Trang thai tai lieu cua tab de quyet dinh thoi diem dong bang JS (Debugger.pause) an toan. */
+export interface TabLoadView {
+  /** Trang dang tai (Page.frameStartedLoading/frameNavigated -> true, Page.loadEventFired/frameStoppedLoading -> false). */
+  pageLoading?: boolean;
+  /** Luc bat dau/commit lan dieu huong tai lieu gan nhat (hoac dieu huong SPA trong cung tai lieu). */
+  navAt?: number;
+  /** Luc trang bao load xong (Page.loadEventFired) — moc de cho on dinh sau khi tai. */
+  loadedAt?: number;
+}
+
+export interface FreezeGate {
+  /** > 0: chua dong bang, hen lai sau chung nay ms. 0: du dieu kien dong bang. */
+  waitMs: number;
+  /** waitMs = 0 nhung trang VAN chua bao tai xong qua maxLoadWaitMs -> dong bang tam va danh dau de tai lai khi hien. */
+  whileLoading: boolean;
+}
+
+/**
+ * (16/12/2026) SUA GOC "Loi cau hinh" tren P4 (16/12): tab Home Assistant bi dong bang giua luc dang tai (0,9 s sau khi
+ * bat dau) -> frontend chua kip import resource the tuy chinh (bubble-card/hon-appliance-card) -> cac the thanh
+ * hui-error-card. Quy tac: chi dong bang khi trang da bao load xong VA da on dinh `settleMs`; neu con dang tai thi hen
+ * lai (poll `pollMs`), qua `maxLoadWaitMs` thi moi tam dong bang (danh dau de thawTab() tai lai).
+ */
+export function freezeGate(
+  t: TabLoadView, now: number, settleMs: number, maxLoadWaitMs: number, pollMs = 1000,
+): FreezeGate {
+  if (t.pageLoading) {
+    const sinceNav = t.navAt != null ? now - t.navAt : 0;
+    if (maxLoadWaitMs > 0 && sinceNav >= maxLoadWaitMs) return { waitMs: 0, whileLoading: true };
+    return { waitMs: Math.max(1, pollMs), whileLoading: false };
+  }
+  const anchor = Math.max(t.navAt ?? 0, t.loadedAt ?? 0);
+  if (anchor > 0) {
+    const remain = settleMs - (now - anchor);
+    if (remain > 0) return { waitMs: remain, whileLoading: false };
+  }
+  return { waitMs: 0, whileLoading: false };
+}
+
 /**
  * Cac tab can dong (theo thu tu dong) de so tab KHONG GHIM ve <= maxAppTabs. Khong bao gio chon: tab ghim, tab active,
  * tab co the dang phat nen. Het ung vien thi dung (tam vuot han muc).

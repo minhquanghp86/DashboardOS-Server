@@ -148,18 +148,62 @@ describe('OS-2: moi ung dung mot tab (server + Chromium that)', () => {
 
   it('tab nen bi tam dung JavaScript (dong bang), quay lai thi chay tiep', async () => {
     // (30/09/2026) Page.setWebLifecycleState 'frozen' tung "thanh cong" ma timer van chay du — test nay bat loai do.
+    // (16/12/2026) Tu 2.9.339 chi dong bang SAU khi trang load xong + on dinh 3 s (freezeGate) -> doi log dong bang thay vi
+    // cho co dinh 3 s (neu khong dong bang thi timer chay ~35 lan).
     const { home } = await connectPanel('it-freeze');
     const ha = await srv.waitPage((u) => u === home);
     await srv.evaluate(ha, 'window.__cnt = 0; setInterval(function () { window.__cnt++; }, 100); 1');
     await srv.evaluate(ha, `window.__rwvControl('{"app":"weather"}')`);
     const w = await srv.waitPage((u) => u.includes('/weather.html'));
-    await sleep(3_000);                                  // khong dong bang thi ~35 lan
+    for (let i = 0; i < 100 && !srv.log().includes('dong bang tab nen "home"'); i++) await sleep(100);
+    expect(srv.log()).toContain('dong bang tab nen "home"');
+    await sleep(1_500);                                  // tab dang bi pause: Runtime.evaluate se treo neu goi luc nay
     await srv.evaluate(w, `window.__rwvControl('{"app":"home"}')`);
     await sleep(500);
     const n = await srv.evaluate<number>(ha, 'window.__cnt');
-    expect(n).toBeLessThan(15);
     await sleep(1_000);
-    expect(await srv.evaluate<number>(ha, 'window.__cnt')).toBeGreaterThan(n + 5);   // chay tiep
+    expect(await srv.evaluate<number>(ha, 'window.__cnt')).toBeGreaterThan(n + 5); // thaw -> chay tiep
+  });
+
+  it('khong dong bang tab nen khi trang chua tai xong (Loi cau hinh P4 16/12/2026)', async () => {
+    // Trang cham: module JS tra loi sau 1,8 s (custom element + __ready chi co sau khi module chay). Tab bi dua xuong
+    // nen ngay; server phai cho load xong + on dinh 3 s moi Debugger.pause -> __ready=1 ngay ca khi khong tai lai.
+    const http = await import('node:http');
+    const ext = http.createServer((req, res) => {
+      if (req.url === '/slow.js') {
+        setTimeout(() => {
+          res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
+          res.end("customElements.define('x-itest-slow', class extends HTMLElement {}); window.__ready = 1;");
+        }, 1800);
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><meta charset="utf-8"><x-itest-slow></x-itest-slow><script type="module" src="/slow.js"></script>');
+    });
+    await new Promise<void>((r) => ext.listen(0, '127.0.0.1', () => r()));
+    try {
+      const port = (ext.address() as { port: number }).port;
+      const slowUrl = `http://127.0.0.1:${port}/slow`;
+      const { home } = await connectPanel('it-slowfreeze');
+      await srv.waitPage((u) => u === home);
+      const t0 = Date.now();
+      dev!.openUrl(slowUrl);
+      await srv.waitPage((u) => u.startsWith(slowUrl));
+      await sleep(250);                       // tab chua tai xong (module 1,8 s)
+      dev!.openUrl(home);                     // dua tab cham xuong nen ngay
+      await dev!.waitFor(() => dev!.currentUrls().slice(-1)[0] === home, 10_000, 've HA');
+      for (let i = 0; i < 100 && !srv.log().includes('dong bang tab nen "browser"'); i++) await sleep(100);
+      expect(srv.log()).toContain('dong bang tab nen "browser"');
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(4_000);   // 1,8 s tai + 3 s on dinh (truoc day pause ~0,5 s)
+      dev!.openUrl(slowUrl);                  // hien lai de soi trang (thaw)
+      const slow = await srv.waitPage((u) => u.startsWith(slowUrl));
+      await dev!.waitFor(() => dev!.frameCount() > 0, 8_000, 'khung tab cham');
+      expect(await srv.evaluate(slow, 'window.__ready')).toBe(1);
+      expect(await srv.evaluate(slow, "!!customElements.get('x-itest-slow')")).toBe(true);
+    } finally {
+      (ext as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
+      await Promise.race([new Promise<void>((r) => ext.close(() => r())), sleep(1_000)]);
+    }
   });
 
   it('vuot tu mep trai: Quay lai trang truoc trong ung dung; het lich su thi ve man hinh chinh', async () => {

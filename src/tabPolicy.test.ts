@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 import { describe, expect, it } from "vitest";
-import { SerialQueue, TabPolicyView, appKeyForUrl, nowPlaying, parseMeminfo, pickEvictions, pickIdleCloses, recentsList, tabBudget } from "./tabPolicy.js";
+import { SerialQueue, TabPolicyView, appKeyForUrl, freezeGate, nowPlaying, parseMeminfo, pickEvictions, pickIdleCloses, recentsList, tabBudget } from "./tabPolicy.js";
 
 const tab = (key: string, o: Partial<TabPolicyView> = {}): TabPolicyView => ({
   key, label: key, pinned: false, backgroundAudio: false, mediaPlaying: false, mediaKnown: false, lastUsed: 0, ...o,
@@ -150,5 +150,29 @@ describe("ghostUrlFor (14/10/2026: mo lai ung dung da dong)", () => {
     const gal = "http://127.0.0.1:18080/files.html?view=gallery&dev=esp32-1";
     expect(ghostUrlFor("http://127.0.0.1:18080/files.html?view=gallery&from=camera&dev=esp32-1", gal)).toMatch(/from=camera/);
     expect(ghostUrlFor("http://127.0.0.1:18080/files.html?view=gallery&dev=esp32-2", gal)).toBeNull();
+  });
+});
+
+describe("gate dong bang tab nen (16/12/2026)", () => {
+  const now = 100_000;
+  it("trang dang tai: khong dong bang, hen kiem tra lai", () => {
+    expect(freezeGate({ pageLoading: true, navAt: now - 500 }, now, 3000, 30_000)).toEqual({ waitMs: 1000, whileLoading: false });
+  });
+  it("trang vua load xong: cho du thoi gian on dinh (settle) roi moi dong bang", () => {
+    expect(freezeGate({ pageLoading: false, navAt: now - 2000, loadedAt: now - 1000 }, now, 3000, 30_000))
+      .toEqual({ waitMs: 2000, whileLoading: false });
+    expect(freezeGate({ pageLoading: false, navAt: now - 5000, loadedAt: now - 4000 }, now, 3000, 30_000))
+      .toEqual({ waitMs: 0, whileLoading: false });
+  });
+  it("trang tai qua lau: tam dong bang va danh dau de tai lai khi hien", () => {
+    expect(freezeGate({ pageLoading: true, navAt: now - 30_000 }, now, 3000, 30_000))
+      .toEqual({ waitMs: 0, whileLoading: true });
+  });
+  it("dieu huong SPA trong cung tai lieu cung duoc cho on dinh", () => {
+    expect(freezeGate({ pageLoading: false, navAt: now - 500, loadedAt: now - 20_000 }, now, 3000, 30_000))
+      .toEqual({ waitMs: 2500, whileLoading: false });
+  });
+  it("tab khong co moc thoi gian (vd about:blank) thi dong bang ngay", () => {
+    expect(freezeGate({}, now, 3000, 30_000)).toEqual({ waitMs: 0, whileLoading: false });
   });
 });

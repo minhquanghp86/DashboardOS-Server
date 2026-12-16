@@ -1,3 +1,20 @@
+## V2.9.339 (16/12/2026) — sửa gốc “Lỗi cấu hình” trên P4: không đóng băng tab đang tải
+
+- **Nguyên nhân**: `freezeTab()` gọi `Debugger.pause` cho tab nền mà không kiểm tra trang đã tải xong chưa. Tab Home
+  Assistant của P4 bị đóng băng ~0,9 s sau khi bắt đầu nạp `/dashboard-mobile/3` (server khởi động lại, P4 mở
+  `/os/home` ngay sau đó) → frontend chưa kịp `import()` resource thẻ tùy chỉnh (`bubble-card`, `hon-appliance-card`),
+  nên khi quay lại tab mọi thẻ `custom:` render thành `hui-error-card` “Lỗi cấu hình”. Không phải lỗi cấu hình
+  dashboard/entity/HA; tải lại trang thì đủ 21 resource và hết lỗi.
+- **Sửa gốc**: thêm `freezeGate()` (`src/tabPolicy.ts`) + theo dõi vòng đời tài liệu của từng tab
+  (`Page.frameStartedLoading` / `frameNavigated` / `loadEventFired` / `frameStoppedLoading` / `navigatedWithinDocument`).
+  Chỉ `Debugger.pause` sau khi trang đã load xong và ổn định thêm **3 s** (`FREEZE_SETTLE_MS`, mặc định 3000); còn
+  đang tải thì hẹn lại mỗi 1 s; quá **30 s** (`FREEZE_MAX_LOAD_WAIT_MS`) mới tạm đóng băng và đánh dấu để `thawTab()`
+  tự `Page.reload` khi hiện lại. Trang điều hướng trong lúc khoá debugger thì huỷ đóng băng + hẹn lại; `thawTab()` /
+  `closeTab()` huỷ hẹn giờ; nút “Tải lại” trên Dashboard cũng thaw và đặt lại trạng thái tải.
+- **Kiểm**: typecheck PASS; **770 unit test** (thêm 5 bài `freezeGate`); integration thật (`tabs.itest.ts`, 13 bài,
+  Chromium): thêm bài trang có module trả lời sau 1,8 s bị đưa xuống nền ngay → chỉ đóng băng sau ≥4 s, khi hiện lại
+  `__ready=1` và custom element đã đăng ký; tab nền vẫn pause/resume bình thường.
+
 ## V2.9.338 (09/12/2026) — bàn phím ảo: khoảng cách, căn hàng, giao diện
 
 - **Thiết kế lại bàn phím ảo** (`KIOSK_KEYBOARD_SCRIPT`): nền tối kính mờ, phím có khe **8px**, bo góc 10px, viền và đổ

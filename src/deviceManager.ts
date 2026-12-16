@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { buildLauncherApps, listAllApps, GROUP_TITLES, LOCAL_ORIGIN, LAUNCHER_CAMS_URL, LAUNCHER_OS_HOME_URL, LAUNCHER_TIMER_URL, LAUNCHER_WEATHER_URL } from "./launcherApps.js";
 import { createRequire } from "node:module";
 import { getWeatherMini, onWeatherMiniUpdate } from "./weatherMini.js";
-import { SerialQueue, appKeyForUrl, ghostUrlFor, nowPlaying, parseMeminfo, pickEvictions, pickIdleCloses, recentsList, tabBudget } from "./tabPolicy.js";
+import { SerialQueue, appKeyForUrl, freezeGate, ghostUrlFor, nowPlaying, parseMeminfo, pickEvictions, pickIdleCloses, recentsList, tabBudget } from "./tabPolicy.js";
 import { SCREENSAVER_IDLE_S, SCREENSAVER_PHOTOS, deviceHour, nightNow, shouldShowSaver } from "./screensaver.js";
 import { listPhotos } from "./homeApi.js";
 import { panelPrefs } from "./panelPrefs.js";
@@ -277,6 +277,15 @@ interface Tab {
   thumb?: string;
   /** (30/09/2026) JavaScript cua tab dang bi tam dung (Debugger.pause, tab nen) — xem freezeTab(). */
   frozen?: boolean;
+  /** (16/12/2026) Trang dang tai / moc dieu huong & load xong — xem freezeGate()/freezeTab(). */
+  mainFrameId?: string;
+  pageLoading?: boolean;
+  navAt?: number;
+  loadedAt?: number;
+  /** Hen gio dong bang tab nen (freezeTab() dat lai khi trang dang tai hoac vua load xong). */
+  freezeTimer?: NodeJS.Timeout;
+  /** Tab bi dong bang luc trang chua tai xong -> thawTab() tai lai de nap du resource. */
+  frozenWhileLoading?: boolean;
   /** (30/09/2026) Chat luong JPEG screencast DANG dung cua tab (doi khi phat video — xem videoScreencastQuality). */
   scQuality?: number;
   /** (23/10/2026) Viewport thuc su cua tab (yttv 1920x1080 de youtube.com/tv render day; khac cfg -> resize truoc khi gui). */
@@ -2759,6 +2768,15 @@ function onTabMedia(dev: DeviceSession, tab: Tab, playing: boolean): void {
 // tab camera dong han (isCameraTab). Ngoai le: tab dang phat nhac/radio nen, YouTube TV (giu ket noi voi dien thoai).
 // FREEZE_BG_TABS=0 de tat.
 const FREEZE_BG_TABS = !['0', 'false'].includes(process.env.FREEZE_BG_TABS ?? '');
+// (16/12/2026) SUA GOC "Loi cau hinh" P4: chi dong bang SAU khi trang bao load xong VA on dinh them chung nay; dang tai
+// thi hen lai, qua han (trang treo mai) thi tam dong bang va danh dau de tai lai khi hien lai.
+const envMs = (name: string, def: number): number => {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n >= 0 ? n : def;
+};
+const FREEZE_SETTLE_MS = envMs('FREEZE_SETTLE_MS', 3000);
+const FREEZE_MAX_LOAD_WAIT_MS = envMs('FREEZE_MAX_LOAD_WAIT_MS', 30_000);
+const FREEZE_POLL_MS = 1000;
 
 /** Tab camera (luong go2rtc giai ma lien tuc): DONG HAN khi roi thay vi de ngam — mo lai chi mat ~1 s. */
 function isCameraTab(t: Tab): boolean {
@@ -2773,11 +2791,41 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 const PAUSE_ALL_MEDIA_JS = "document.querySelectorAll('video,audio').forEach(function(m){try{if(!m.paused)m.setAttribute('data-rwv-fz','1');m.pause();}catch(e){}});";
 const RESUME_FROZEN_MEDIA_JS = "document.querySelectorAll('[data-rwv-fz]').forEach(function(m){try{m.removeAttribute('data-rwv-fz');var p=m.play();if(p&&p.catch)p.catch(function(){});}catch(e){}});";
 
+function clearFreezeTimer(tab: Tab): void {
+  if (tab.freezeTimer) { clearTimeout(tab.freezeTimer); tab.freezeTimer = undefined; }
+}
+
+/** (16/12/2026) Hen dong bang lai cho tab nen — xoa hen cu; bo qua neu tab da active/dong. */
+function scheduleFreeze(dev: DeviceSession, tab: Tab, delayMs: number): void {
+  if (!FREEZE_BG_TABS || dev.activeTabKey === tab.key || dev.tabs.get(tab.key) !== tab) return;
+  clearFreezeTimer(tab);
+  tab.freezeTimer = setTimeout(() => {
+    tab.freezeTimer = undefined;
+    freezeTab(dev, tab);
+  }, Math.max(25, delayMs));
+  tab.freezeTimer.unref?.();
+}
+
 function freezeTab(dev: DeviceSession, tab: Tab): void {
-  if (!FREEZE_BG_TABS || dev.activeTabKey === tab.key || !dev.tabs.has(tab.key)) return;
+  if (!FREEZE_BG_TABS || dev.activeTabKey === tab.key || dev.tabs.get(tab.key) !== tab) return;
   // (14/10/2026) Ghi ly do BO QUA (truoc day im lang) — do that: tab IPTV roi di khong bao gio bi dong bang, video phat ngam.
   if (tab.frozen) { console.log(`[app] ${dev.deviceId}: bo qua dong bang "${tab.key}": co frozen dang bat`); return; }
   if (tab.kind === 'yttv' || (tab.backgroundAudio && tab.mediaPlaying)) return;
+  // (16/12/2026) KHONG dong bang khi trang dang tai hoac vua tai xong (xem freezeGate): tab Home Assistant bi pause 0,9 s
+  // sau khi bat dau tai da khong nap duoc resource the tuy chinh -> moi the bao "Loi cau hinh".
+  const gate = freezeGate(tab, Date.now(), FREEZE_SETTLE_MS, FREEZE_MAX_LOAD_WAIT_MS, FREEZE_POLL_MS);
+  if (gate.waitMs > 0) {
+    scheduleFreeze(dev, tab, gate.waitMs);
+    return;
+  }
+  clearFreezeTimer(tab);
+  if (gate.whileLoading) {
+    tab.frozenWhileLoading = true;
+    console.warn(`[app] ${dev.deviceId}: tab nen "${tab.key}" tai qua ${FREEZE_MAX_LOAD_WAIT_MS} ms -> tam dong bang, hien lai se tai lai`);
+  } else {
+    tab.frozenWhileLoading = false;
+  }
+  const navAtBefore = tab.navAt;
   tab.frozen = true;
   // (01/10/2026) Debugger.pause chi dung JAVASCRIPT — bo giai ma <video>/<audio> cua Chrome VAN CHAY (truoc day chi
   // YouTube/TikTok duoc dung video khi roi tab: trang web khac co video van phat ngam). Dung MOI media truoc khi dong
@@ -2787,14 +2835,29 @@ function freezeTab(dev: DeviceSession, tab: Tab): void {
   // (14/10/2026) KIEM LAI o MOI buoc: tab co the duoc dua len HIEN giua chuoi (do that 14/10: phat IPTV len S3 -> "chuyen sang
   // tab iptv" roi "dong bang tab nen iptv" -> video IPTV bi dung, man khoa). Khi do huy dong bang + phat lai media vua dung.
   const stillBg = () => tab.frozen && dev.activeTabKey !== tab.key && dev.tabs.get(tab.key) === tab;
+  const samePage = () => tab.navAt === navAtBefore;
   withTimeout(tab.session.send('Runtime.evaluate', { expression: PAUSE_ALL_MEDIA_JS }), 3000).catch(() => { })
     // Debugger.enable ngay truoc khi dung (khong de bat thuong truc: moi script trang nap se ban su kien ve server).
-    .then(() => stillBg() ? withTimeout(tab.session.send('Debugger.enable', {}), 3000) : undefined)
-    .then(() => stillBg() ? withTimeout(tab.session.send('Debugger.pause'), 3000) : undefined)
+    .then(() => stillBg() && samePage() ? withTimeout(tab.session.send('Debugger.enable', {}), 3000) : undefined)
+    .then(() => stillBg() && samePage() ? withTimeout(tab.session.send('Debugger.pause'), 3000) : undefined)
     .then(async () => {
-      if (stillBg()) { console.log(`[app] ${dev.deviceId}: dong bang tab nen "${tab.key}"`); return; }
+      if (stillBg()) {
+        if (!samePage()) {
+          // (16/12/2026) Trang vua dieu huong trong luc dong bang -> huy, hen lai theo moc dieu huong moi.
+          tab.frozen = false;
+          tab.frozenWhileLoading = false;
+          await tab.session.send('Debugger.resume').catch(() => { });
+          await tab.session.send('Debugger.disable').catch(() => { });
+          console.log(`[app] ${dev.deviceId}: huy dong bang "${tab.key}" (trang vua dieu huong) -> hen lai`);
+          scheduleFreeze(dev, tab, FREEZE_POLL_MS);
+          return;
+        }
+        console.log(`[app] ${dev.deviceId}: dong bang tab nen "${tab.key}"`);
+        return;
+      }
       if (dev.tabs.get(tab.key) !== tab) return;   // tab da dong
       tab.frozen = false;
+      tab.frozenWhileLoading = false;
       await tab.session.send('Debugger.resume').catch(() => { });
       await tab.session.send('Debugger.disable').catch(() => { });
       if (dev.activeTabKey === tab.key) {
@@ -2807,6 +2870,7 @@ function freezeTab(dev: DeviceSession, tab: Tab): void {
     })
     .catch((e: unknown) => {
       tab.frozen = false;
+      tab.frozenWhileLoading = false;
       // (14/10/2026) Tab vua bi dong (qua so tab / don nen) trong luc dong bang -> "Session with given id not found": vo hai, khong log.
       if (dev.tabs.get(tab.key) !== tab || /Session with given id not found/.test(String((e as Error)?.message ?? e))) return;
       console.warn(`[app] ${dev.deviceId}: khong dong bang duoc "${tab.key}":`, e);
@@ -2816,15 +2880,28 @@ function freezeTab(dev: DeviceSession, tab: Tab): void {
 /** Bo dong bang TRUOC moi thao tac can trang chay (hien, dieu huong, nap lai Shell). Runtime.evaluate tren trang dang
  * tam dung se TREO toi khi resume — moi cho goi evaluate vao tab co the dang nen deu phai qua day truoc. */
 async function thawTab(tab: Tab): Promise<void> {
-  if (!tab.frozen) return;
+  clearFreezeTimer(tab);
+  if (!tab.frozen) { tab.frozenWhileLoading = false; return; }
   tab.frozen = false;
+  const reload = !!tab.frozenWhileLoading;
+  tab.frozenWhileLoading = false;
   await tab.session.send('Debugger.resume').catch(() => { });
   await tab.session.send('Debugger.disable').catch(() => { });
+  if (reload) {
+    // (16/12/2026) Trang bi dong bang khi chua tai xong (qua han / dieu huong khi dang pause): tai lai de nap du resource.
+    tab.navAt = Date.now();
+    tab.pageLoading = true;
+    tab.loadedAt = undefined;
+    console.log(`[app] tab "${tab.key}" bi dong bang luc chua tai xong -> tai lai de nap du resource`);
+    await tab.session.send('Page.reload', {}).catch(() => { });
+  }
 }
 
 function closeTab(dev: DeviceSession, key: string, reason = 'qua so tab toi da'): void {
   const tab = dev.tabs.get(key);
   if (!tab) return;
+  clearFreezeTimer(tab);
+  tab.frozenWhileLoading = false;
   dev.tabs.delete(key);
   const root = getRoot() as unknown as CDPRoot;
   tab.session.send('Page.stopScreencast').catch(() => { });
@@ -2859,6 +2936,11 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
   const session = root.session(sessionId);
 
   await session.send('Page.enable');
+  let mainFrameId: string | undefined;
+  try {
+    const ft = await session.send('Page.getFrameTree') as { frameTree?: { frame?: { id?: string } } } | undefined;
+    mainFrameId = ft?.frameTree?.frame?.id;
+  } catch { /* bo qua */ }
 
   // (23/09/2026, xem buildAudioGuardScript) Tiem TRUOC bat ky script nao khac va truoc lan dieu huong dau tien.
   await session.send('Page.addScriptToEvaluateOnNewDocument', { source: buildAudioGuardScript(!dev.cfg.audioEnabled, kind === 'yttv') });
@@ -2879,13 +2961,15 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
     'Page.addScriptToEvaluateOnNewDocument', { source: buildLauncherScript(dev.cfg.homeUrl, dev.cfg) }
   );
 
+  const tabCreatedAt = Date.now();
   const tab: Tab = {
     key, kind, label, url: '', targetId, sessionId, session, pinned,
     screencastOn: false,
     // Radio/Nhac: duoc phep tiep tuc keu KHI KHONG active (the "Dang phat" trong thanh trang thai dung duoc).
     // (14/10/2026) + Media (nhac tu thu muc HA / the nho) — nghe tiep khi sang ung dung khac.
     backgroundAudio: kind === 'radio' || kind === 'music' || kind === 'media',
-    audioAllowed: false, mediaPlaying: false, mediaKnown: false, lastUsed: Date.now(), launcherScriptId,
+    audioAllowed: false, mediaPlaying: false, mediaKnown: false, lastUsed: tabCreatedAt, launcherScriptId,
+    mainFrameId, pageLoading: false, navAt: tabCreatedAt, loadedAt: tabCreatedAt,
   };
   dev.tabs.set(key, tab);
 
@@ -2961,8 +3045,37 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
     }
   });
 
+  // (16/12/2026) Theo doi vong doi tai lieu cua tab de freezeTab() chi dong bang khi trang DA san sang.
+  session.on('Page.frameStartedLoading', (evt: any) => {
+    if (!evt?.frameId || evt.frameId !== tab.mainFrameId) return;
+    tab.pageLoading = true;
+    tab.navAt = Date.now();
+    tab.loadedAt = undefined;
+  });
+  session.on('Page.loadEventFired', () => {
+    tab.pageLoading = false;
+    tab.loadedAt = Date.now();
+  });
+  session.on('Page.frameStoppedLoading', (evt: any) => {
+    if (!evt?.frameId || (tab.mainFrameId && evt.frameId !== tab.mainFrameId)) return;
+    if (!tab.pageLoading) return;
+    tab.pageLoading = false;
+    tab.loadedAt = Date.now();
+  });
   session.on('Page.frameNavigated', (evt: any) => {
     if (evt?.frame?.parentId) return;
+    const navNow = Date.now();
+    if (evt?.frame?.id) tab.mainFrameId = evt.frame.id;
+    if (evt?.frame?.url === 'about:blank') {
+      tab.pageLoading = false;
+      tab.loadedAt = navNow;
+      tab.navAt = navNow;
+    } else {
+      tab.pageLoading = true;
+      tab.navAt = navNow;
+      tab.loadedAt = undefined;
+      if (tab.frozen) tab.frozenWhileLoading = true;
+    }
     // Tai lieu moi: moi <audio>/<video> cua trang cu da mat -> khong con phat, trang moi se tu bao lai neu phat.
     if (tab.mediaKnown && tab.mediaPlaying) onTabMedia(dev, tab, false);
     if (dev.activeTabKey === key) setSaver(dev, false);  // tai lieu moi: Shell moi, khong con man hinh cho
@@ -2970,6 +3083,7 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
     handleTabNavigation(dev, tab, evt?.frame?.url);
   });
   session.on('Page.navigatedWithinDocument', (evt: any) => {
+    tab.navAt = Date.now();  // (16/12/2026) SPA doi route cung cho on dinh truoc khi dong bang
     handleTabNavigation(dev, tab, evt?.url);
   });
   // (01/10/2026) RENDERER CHET: do that 01/10 — may chu het RAM, OOM killer cua kernel giet tien trinh Chrome chua trang
@@ -2987,13 +3101,18 @@ async function onTabCrashed(dev: DeviceSession, tab: Tab): Promise<void> {
   const mem = hostMem();
   console.warn(`[app] ${dev.deviceId}: renderer cua tab "${tab.key}" CHET (may chu con ${mem?.availMb ?? '?'} MB RAM, swap ` +
     `${mem?.swapUsedMb ?? '?'}/${mem?.swapTotalMb ?? '?'} MB) -> nap lai${active ? ' + bat lai screencast' : ''}`);
+  clearFreezeTimer(tab);
   tab.frozen = false;            // debugger da mat cung renderer
+  tab.frozenWhileLoading = false;
   tab.screencastOn = false;
   tab.mediaPlaying = false;
   tab.mediaKnown = false;
+  tab.pageLoading = true;
+  tab.navAt = Date.now();
+  tab.loadedAt = undefined;
   await tab.session.send('Page.reload', {}).catch((e: unknown) => console.warn(`[app] ${dev.deviceId}: nap lai tab "${tab.key}" loi:`, e));
   if (dev.activeTabKey !== tab.key) {
-    if (!active) setTimeout(() => freezeTab(dev, tab), 5000);  // tab nen: chay lai roi dong bang nhu cu
+    if (!active) scheduleFreeze(dev, tab, 5000);  // tab nen: chay lai roi dong bang nhu cu (qua gate trang da tai xong)
     return;
   }
   // (27/10/2026) GIU nguong 128 KB: ha xuong 64 KB tung lam panel nho roi vao duong TAT (Chrome day khung 60 fps)
@@ -3024,8 +3143,23 @@ async function onTabCrashed(dev: DeviceSession, tab: Tab): Promise<void> {
 async function navigateTab(dev: DeviceSession, tab: Tab, url: string): Promise<void> {
   if (!url || url === 'about:blank' || tab.url === url) return;
   await thawTab(tab);
-  await tab.session.send('Page.navigate', { url }).catch((e: unknown) =>
-    console.warn(`[device] ${dev.deviceId}: dieu huong tab "${tab.key}" (${url}) that bai:`, e));
+  // (16/12/2026) Danh dau dang tai tu luc gui lenh de freezeTab() khong dong bang giua luc trang chua kip import resource.
+  tab.navAt = Date.now();
+  tab.pageLoading = true;
+  tab.loadedAt = undefined;
+  tab.frozenWhileLoading = false;
+  try {
+    const r = await tab.session.send('Page.navigate', { url }) as { errorText?: string } | undefined;
+    if (r?.errorText) {
+      tab.pageLoading = false;
+      tab.loadedAt = Date.now();
+      console.warn(`[device] ${dev.deviceId}: dieu huong tab "${tab.key}" (${url}) that bai: ${r.errorText}`);
+    }
+  } catch (e) {
+    tab.pageLoading = false;
+    tab.loadedAt = Date.now();
+    console.warn(`[device] ${dev.deviceId}: dieu huong tab "${tab.key}" (${url}) that bai:`, e);
+  }
   tab.url = url; // lac quan — handleTabNavigation() se xac nhan/sua lai khi Page.frameNavigated thuc su toi
 }
 
@@ -4686,6 +4820,11 @@ export async function screenAct(id: string, b: any): Promise<string | null> {
     case 'reload': {
       const t = tabOf(b.k);
       if (!t) return 'Không có trang để tải lại.';
+      await thawTab(t);
+      t.navAt = Date.now();
+      t.pageLoading = true;
+      t.loadedAt = undefined;
+      t.frozenWhileLoading = false;
       await t.session.send('Page.reload', { ignoreCache: false }).catch(() => { });
       console.log(`${tag} tai lai tab "${t.key}" (trang Dashboard)`);
       return null;
