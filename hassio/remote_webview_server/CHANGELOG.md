@@ -1,3 +1,8 @@
+## V2.9.344 (17/12/2026) — P4 Wi-Fi: quality đã chọn là trần, adaptive vẫn được hạ khi nghẽn rồi tự nâng lại
+
+- **Lý do**: P4 có `panel-prefs.json` `qualityPct: 40` → `qualityOverride = 40`; nhánh `qualityOverride` cũ khoá cứng quality nên `minQuality=25`/`networkQualityFirst` của hồ sơ Wi-Fi không có tác dụng (đo thật 2.9.343: fps 20 nhưng quality vẫn 40, `framesSkipped` tăng do backlog vượt 128 KB).
+- **Sửa** (`src/deviceManager.ts`): với thiết bị Wi-Fi đang dùng hồ sơ P4 (`fbBands`), `qualityOverride` được dùng làm **trần** (`maxQuality = qualityOverride ?? cfg.jpegQuality`) thay vì khoá; nhánh khoá cứng chỉ áp dụng cho thiết bị khác (LAN/S3 giữ nguyên hành vi). Adaptive có thể hạ 40→30→25 khi tồn đọng, và tự nâng lại tối đa mức người dùng chọn khi mạng khỏe.
+- **Kiểm**: typecheck PASS; **789 unit test** PASS; deploy + đo lại YouTube qua Wi-Fi (kỳ vọng giữ ~17–22 fps ở q25–30 thay vì khung 40–54 KB bị bỏ).
 ## V2.9.343 (17/12/2026) — P4 Wi-Fi: giảm quality trước khi giãn nhịp khi nghẽn mạng
 
 - **Lý do**: đo thật sau 2.9.342 với YouTube qua Wi-Fi: nghẽn tồn đọng làm bộ điều tiết giãn nhịp 40→54→74→111 ms (9 fps) **trong khi quality vẫn kẹt ở 40** vì nhánh tồn đọng cũ ưu tiên giãn nhịp trước; `minQuality=25` chưa được dùng tới. Trong khi đó ước lượng băng thông ~987 KB/s, khung q25–30 ~30 KB đủ ~24 fps.

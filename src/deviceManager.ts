@@ -4268,9 +4268,13 @@ export function runAdaptiveTick(): void {
   for (const m of snap.devices) {
     const device = devices.get(m.id);
     if (!device || !m.decodeSamples) continue;
+    // (17/12/2026) P4 Wi-Fi: coi qualityOverride nguoi dung dat la TRAN (maxQuality) chu khong phai khoa cung,
+    // de adaptive duoc phep ha q25-30 khi 2,4 GHz nghen roi tu nang lai dung muc da chon khi duong truyen khoe.
+    const isWifiAdaptive = device.sb?.nw?.k === 'wifi' && device.cfg.fbBands;
+    const qualityCap = isWifiAdaptive ? (device.qualityOverride ?? device.cfg.jpegQuality) : device.cfg.jpegQuality;
     let st = adaptiveStates.get(m.id);
     if (!st) {
-      st = initialAdaptiveState(device.cfg.jpegQuality, device.cfg.minFrameInterval, now);
+      st = initialAdaptiveState(qualityCap, device.cfg.minFrameInterval, now);
       // Bat dau o muc an toan, nhung baseIntervalMs giu nguyen tran thiet bi
       // yeu cau -> nhanh hoi phuc van co duong rut ve tran do.
       st.minFrameIntervalMs = device.tunedMinFrameIntervalMs ?? st.minFrameIntervalMs;
@@ -4292,7 +4296,6 @@ export function runAdaptiveTick(): void {
     // - Ha tran ton dong 196 KB -> 128 KB de giam do tre xep hang; adaptive bot nhip som hon.
     // - probeFloorTtlMs 20 s: mot lan nghen mang khong khoa nhip hang phut sau khi duong truyen da het nghen.
     // LAN giu nguyen ho so cu (minQuality 40, backlog 196 KB, khong het han floor).
-    const isWifiAdaptive = device.sb?.nw?.k === 'wifi' && device.cfg.fbBands;
     const wifiProfile = isWifiAdaptive
       ? { minQuality: 25, maxBacklogBytes: 131_072, probeFloorTtlMs: 20_000, networkQualityFirst: true } : {};
     // (26/10/2026) Panel RAT NHO (<=480x272): ghim chat luong dung bang cfg.jpegQuality. Truoc day bo dieu chinh
@@ -4303,7 +4306,7 @@ export function runAdaptiveTick(): void {
       console.log(`[cfg] ${device.deviceId}: w=${device.cfg.width} h=${device.cfg.height} mfi=${device.cfg.minFrameInterval} maxBytes=${device.cfg.maxBytesPerMessage} halfVideo=${device.cfg.halfVideo} pin=${pinQuality}`);
     }
     const cfgA = {
-      ...DEFAULT_ADAPTIVE_CFG, maxQuality: device.cfg.jpegQuality,
+      ...DEFAULT_ADAPTIVE_CFG, maxQuality: qualityCap,
       ...(pinQuality ? { minQuality: device.cfg.jpegQuality } : {}), ...fbProfile, ...wifiProfile,
       // (26/10/2026) Panel nho: tran nhi 100 ms (>=10 fps). Bo dieu chinh dang ghim 150-200 ms du decode chi 55 ms,
       // trong khi link chi ~80 KB/s -> phi 2-3 lan nang luc. Giu 100 ms de con du dia cho nghen bat ngo.
@@ -4378,7 +4381,7 @@ export function runAdaptiveTick(): void {
       res.changed = true;
       res.reason = `panel nho: ep nhip ${smallIntervalMs} ms (bo dieu tiet dung yen)`;
     }
-    if (device.qualityOverride != null) {
+    if (device.qualityOverride != null && !isWifiAdaptive) {
       // (21/10/2026) Nguoi dung dat chat luong -> KHOA chat luong, nhung NHIP KHUNG van de bo dieu tiet
       // lo (nghen thi gian nhip, het nghen thi rut lai) — truoc day bo qua ca vong nen nhip bi dung im.
       const qo = device.qualityOverride;
