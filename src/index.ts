@@ -47,6 +47,7 @@ import { endCall, handleCallApi, handleCallUpgrade, onMicFrame } from './callBri
 import { attachDoor, handleDoorApi, handleDoorMjpeg, requestOpenLog, setDoorHooks } from './door.js';
 import { handleRingtone } from './ringtone.js';
 import { handleCallsApi, handleCallsUpgrade, setCallHooks } from './calls.js';
+import { BENCH_DEFAULT_PORT, startBenchServer } from './benchServer.js';
 // (10/11/2026) GD2: dien thoai Android dang ky + poll cuoc goi den (src/phones.ts).
 import { handlePhoneApi } from './phones.js';
 import { handleFrigateApi } from './frigate.js';
@@ -548,6 +549,10 @@ function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void
 const httpServer = http.createServer(handleRequest);
 httpServer.on('upgrade', handleUpgrade);
 httpServer.listen(HEALTH_PORT);
+
+// (17/12/2026) Cong 18099: file 8 MB cho nut "Do toc do mang" (net_bench) — truoc day khong co server -> 0 KB/s.
+const BENCH_PORT = env.get('BENCH_PORT').default(String(BENCH_DEFAULT_PORT)).asInt();
+if (BENCH_PORT > 0) startBenchServer(BENCH_PORT);
 
 // ── HTTPS 18443 (21/11/2026) GD13 — CUNG handler, chung chi TU KY trong /data/tls ─────────────────────────────
 //

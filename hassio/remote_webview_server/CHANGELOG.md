@@ -1,3 +1,9 @@
+## V2.9.341 (17/12/2026) — mở lại công cụ đo tốc độ mạng `net_bench` trên cổng 18099
+
+- **Nguyên nhân**: nút "Đo tốc độ mạng" của P4/S3 (`components/net_bench`) tải `http://<HA>:18099/bench8m.bin`, nhưng add-on không có dịch vụ nào ở cổng 18099 (curl trả `000`) → phép đo luôn 0 KB/s, không có số liệu TCP thô trước/sau tối ưu Wi-Fi.
+- **Sửa**: thêm `src/benchServer.ts`, mở listener `BENCH_PORT` (mặc định **18099**, đặt 0 để tắt) phục vụ `GET/HEAD /bench8m.bin` = 8 MiB cố định (Content-Length rõ ràng, `cache-control: no-store`); gọi từ `src/index.ts`. Chỉ dùng nội bộ LAN, dữ liệu giả ngẫu nhiên tất định, không chứa thông tin nhạy cảm.
+- **Kiểm**: thêm `src/benchServer.test.ts` (GET đủ 8 MiB, HEAD không body, 404 đường dẫn lạ); typecheck PASS. Dùng để đo TCP thô P4 qua Wi-Fi/LAN trước và sau các bước tối ưu.
+
 ## V2.9.340 (17/12/2026) — sửa cuộc gọi/chuông cổng không có âm thanh thông báo trên P4
 
 - **Nguyên nhân**: từ 2.9.336, `webAudioWanted()` (src/deviceManager.ts) chỉ cho gửi tiếng Chrome/PulseAudio xuống màn khi có tab media (YouTube/IPTV/Media/Radio...) đang phát hoặc đang hiện. Trang `call.html` / `door.html` (tab `__doorbell`, kind `doorbell`) và ứng dụng Cuộc gọi (kind `call`) phát nhạc chuông `/ringtone/call` (zalo.mp3), `/ringtone/door` (chuong-cua.mp3) và tiếng tút chờ bằng `<audio>`/WebAudio của Chromium — không phải firmware `PlaySound`. Vì vậy khi test cuộc gọi/bấm chuông, Chromium vẫn phát nhưng server **bỏ toàn bộ** PCM nguồn `web` (`[audiosrc]` không có `web=`, `[audio-diag]` gửi 0 khung) → P4 im lặng. Khi có file nhạc chuông của `/media`, `openRingPage(..., chime=false)` cũng đã tắt tiếng "ding-dong" của firmware nên không còn đường phát nào khác.
