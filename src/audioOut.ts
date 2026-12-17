@@ -29,7 +29,7 @@
 //     `kb/s` = tong byte THAT SU giao cho socket trong cua so / thoi gian cua so (1 KB = 1000 B, khop voi cach noi
 //     "32 KB/s" = 32.000 B/s cua 16 kHz mono s16le).
 // Nho mot cong duy nhat, "gui trung" tro thanh mot loi duy nhat co the dem duoc (`blocked`) thay vi mot gia thuyet.
-import { broadcaster, webAudioWanted } from './deviceManager.js';
+import { broadcaster, webAudioGain, webAudioWanted } from './deviceManager.js';
 
 /** Nguon gui PCM xuong loa man — moi nguon co mot bo dem rieng trong dong `[audiosrc]`. */
 export type AudioSource = 'speaker' | 'device' | 'loop' | 'web';
@@ -83,6 +83,19 @@ export function releaseVoice(dev: string): void {
 /** `dev` co dang giu loa cho tieng nguoi khong. */
 export function voiceHeld(dev: string): boolean { return callHold.has(dev); }
 
+/** (17/12/2026) Nhan bien do PCM s16le theo `gain` (0..1); gain >= 1 tra nguyen buffer goc. */
+export function scalePcm(frame: Buffer, gain: number): Buffer {
+  if (gain >= 1) return frame;
+  const out = Buffer.allocUnsafe(frame.length);
+  if (gain <= 0) { out.fill(0); return out; }
+  for (let i = 0; i + 1 < frame.length; i += 2) {
+    const v = Math.max(-32768, Math.min(32767, Math.round(frame.readInt16LE(i) * gain)));
+    out.writeInt16LE(v, i);
+  }
+  if (frame.length & 1) out[frame.length - 1] = frame[frame.length - 1];
+  return out;
+}
+
 /**
  * CONG DUY NHAT: gui MOT goi PCM xuong loa man `dev`, ghi so lieu theo `src`.
  *
@@ -91,18 +104,24 @@ export function voiceHeld(dev: string): boolean { return callHold.has(dev); }
  */
 export function sendPanelAudio(dev: string, frame: Buffer, src: AudioSource = 'speaker'): boolean {
   const now = Date.now();
+  let outFrame = frame;
   // (01/11/2026) Tieng Chrome/PulseAudio chi gui khi duoc BAT TUONG MINH (CCR_MIRROR_AUDIO=1).
   // Mac dinh TAT: truoc day P4 phat tieng cua trinh duyet 24/7 du khong co cuoc goi/app nao mo.
   // (08/12/2026) Ngoai le: dang co tab media phat (YouTube/IPTV/Media/Radio...) -> van gui, de nguoi dung
   // xem video co tieng; trang web thuong/tieng nen khong bi gui.
-  if (src === 'web' && !MIRROR_AUDIO && !webAudioWanted(dev)) return false;
-  if (src === 'web' && (callHold.has(dev) || now - (lastVoiceAt.get(dev) ?? -Infinity) <= VOICE_GRACE_MS)) {
-    blocked++;                                     // tieng Chrome KHONG duoc xen vao loa dang co tieng nguoi
-    return false;
+  // (17/12/2026) + trang chuong/cuoc goi (webAudioWanted) va nhan theo muc Am thong bao (webAudioGain).
+  if (src === 'web') {
+    if (!MIRROR_AUDIO && !webAudioWanted(dev)) return false;
+    if (callHold.has(dev) || now - (lastVoiceAt.get(dev) ?? -Infinity) <= VOICE_GRACE_MS) {
+      blocked++;                                     // tieng Chrome KHONG duoc xen vao loa dang co tieng nguoi
+      return false;
+    }
+    outFrame = scalePcm(frame, webAudioGain(dev));
+  } else {
+    lastVoiceAt.set(dev, now);
   }
-  if (src !== 'web') lastVoiceAt.set(dev, now);
-  const ok = broadcaster.sendAudioFrame(dev, frame) !== false;
-  if (ok) { frames[src]++; bytes[src] += frame.length; }
+  const ok = broadcaster.sendAudioFrame(dev, outFrame) !== false;
+  if (ok) { frames[src]++; bytes[src] += outFrame.length; }
   if (!winStart) winStart = now;
   armTimer();
   return ok;

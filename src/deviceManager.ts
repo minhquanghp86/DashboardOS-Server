@@ -37,6 +37,7 @@ import { ringtoneExists } from "./ringtone.js";
 import type { DialHooks } from "./dial.js";
 import { Notice, NoticeStore, NotifyRequest, noticeKind, parseNotify, scaleNoticeMedia, shouldPopup, shouldWake } from "./notifications.js";
 import { Sound, soundForNotice, soundPrefs } from "./sound.js";
+import { MEDIA_APP_KINDS, RING_APP_KINDS, webAudioGainFor, webAudioWantedFor } from "./webAudio.js";
 import { alarms, type Ringing } from "./alarms.js";
 import { callService, getRegistry, getSettingsView, getStates, haReady, getStatusIcons, getPowerState } from "./haSettings.js";
 import { NetIcon, PowerState, findDeviceByMac, findNoSleepSwitch, findPresenceSelect, isSaverPhotosSwitchId, macFromDeviceId, planCamAuth, planSet, planWifi } from "./settingsModel.js";
@@ -4707,19 +4708,37 @@ export async function screenMedia(id: string): Promise<{ k: string; l: string; a
   return out.filter((x) => x.m);
 }
 
-const MEDIA_APP_KINDS = new Set(['youtube', 'yttv', 'music', 'radio', 'iptv', 'media', 'tiktok', 'vtvgo']);
-
 /**
  * (08/12/2026) Có nên gửi tiếng Chrome xuống màn `id` không. `CCR_MIRROR_AUDIO` mặc định TẮT từ 2.9.325
  * (tránh tiếng trình duyệt 24/7), nhưng người dùng vẫn cần tiếng YouTube/IPTV/Media. Nay chỉ mở khi có
  * tab media đang phát (kể cả tab nền) hoặc tab đang hiện là ứng dụng media — không mở cho trang web thường.
+ * (17/12/2026) + trang chuông / cuộc gọi (`call.html`, `door.html`) để nhạc chuông & tiếng tut cho của
+ * Chromium xuống được loa P4 (trước đây bị chặn -> test cuộc gọi không có âm thanh thông báo).
+ * Không làm phiền (dnd) tắt tiếng Chrome khi đang đổ chuông; tab `call` do nguoi dung tu bam goi thi van giu.
  */
 export function webAudioWanted(id: string): boolean {
   const dev = devices.get(id);
   if (!dev) return false;
-  for (const t of dev.tabs.values()) if (t.mediaPlaying && MEDIA_APP_KINDS.has(t.kind)) return true;
+  if (dev.doorbell) return !dndOf(id);
   const a = dev.tabs.get(dev.activeTabKey);
-  return !!a && MEDIA_APP_KINDS.has(a.kind);
+  return webAudioWantedFor({
+    ringing: false,
+    tabs: dev.tabs.values(),
+    activeKind: a?.kind,
+  });
+}
+
+/**
+ * (17/12/2026) He so nhan PCM tieng Chrome (1 = nguyen ven). Khi dang do chuong / tab cuoc goi dang mo, nhan
+ * theo ty le de am chuong = muc "Am thong bao" thay vi am luong media cua P4.
+ */
+export function webAudioGain(id: string): number {
+  const dev = devices.get(id);
+  if (!dev) return 1;
+  const a = dev.tabs.get(dev.activeTabKey);
+  const ringing = !!dev.doorbell || (!!a && RING_APP_KINDS.has(a.kind));
+  if (!ringing) return 1;
+  return webAudioGainFor(soundPrefs.get(id).alert, dev.devState?.volume, true);
 }
 const MEDIA_KEYS: Record<string, { key: string; code: number }> = {
   next: { key: 'MediaTrackNext', code: 176 }, prev: { key: 'MediaTrackPrevious', code: 177 },
