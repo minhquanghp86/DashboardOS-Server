@@ -307,7 +307,10 @@ export function decideAdaptive(
       out.quality = Math.max(cfg.minQuality, out.quality - cfg.qualityStepDown);
       out.lastReason = `heap thiet bi ${sample.heapFree}B < ${cfg.minDeviceHeapFree}B → giảm quality còn ${out.quality}`;
     } else if (out.minFrameIntervalMs < cfg.maxIntervalMs) {
-      rememberFailure(out, out.minFrameIntervalMs, now);
+      // (17/12/2026) Heap thấp là phanh tạm thời, KHÔNG ghi vào probeFloorMs vĩnh viễn: một phép đo
+      // net_bench (heap tụt < 25 KB trong vài giây) trước đây khoá cứng nhịp ~6 fps cho tới khi
+      // probeBlocked nới dần qua nhiều phút. Cứ backoff nhịp; khi heap hồi, nhánh hồi phục bên dưới
+      // rút nhịp lại (vẫn bị chặn bởi backlog/băng thông thật nếu mạng yếu).
       out.minFrameIntervalMs = backoffInterval(out.minFrameIntervalMs, cfg);
       out.lastReason = `heap thiet bi ${sample.heapFree}B < ${cfg.minDeviceHeapFree}B → giãn nhịp còn ${out.minFrameIntervalMs}ms`;
     } else {

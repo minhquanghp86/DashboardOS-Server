@@ -1,3 +1,12 @@
+## V2.9.342 (17/12/2026) — hồ sơ adaptive riêng cho P4 chạy Wi-Fi + sửa khoá nhịp sau cú tụt heap
+
+- **Hồ sơ Wi-Fi P4** (`src/deviceManager.ts`, nhận diện qua `dev.sb.nw.k === 'wifi'` từ cảm biến "Kết nối mạng"):
+  - `minQuality` 40 → **25** (q40 khung YouTube ~43 KB qua 2,4 GHz ~700 KB/s chỉ ~16 fps; q25–30 giảm byte/khung để giữ fps cao hơn).
+  - `maxBacklogBytes` 196 KB → **131 KB**, trần tồn đọng gửi WS (`wsHighWaterBytes` mặc định) 192 KB → **128 KB**: giảm độ trễ xếp hàng và báo nghẽn sớm hơn.
+  - `probeFloorTtlMs` **20 s** cho Wi-Fi: một lần nghẽn mạng không khoá nhịp nhiều phút sau khi đường truyền hết nghẽn. LAN giữ nguyên hồ sơ cũ (minQuality 40, backlog 196 KB, floor không hết hạn).
+- **Sửa gốc tụt heap khoá nhịp** (`src/adaptive.ts`): nhánh heap thấp trước đây ghi `probeFloorMs` vĩnh viễn (`probeFloorNet=false`). Chỉ một cú tụt heap thoáng qua (vd chạy `net_bench`) khoá P4 ở ~6 fps hàng phút dù heap đã hồi. Nay nhánh heap chỉ backoff nhịp tạm thời, không ghi `probeFloorMs`; hết heap thấp thì nhánh hồi phục rút nhịp lại ngay (vẫn tôn trọng backlog/băng thông thật).
+- **Kiểm**: typecheck PASS; **788 unit test** PASS (thêm 1 bài `src/adaptive.test.ts`: heap tụt tạm thời không để lại `probeFloorMs`, hồi 33 ms sau 1 mẫu tốt). Sửa test `src/calls.video.test.ts` gắn `.catch()` cho promise chờ khung không có để không sinh unhandled rejection sau khi test kết thúc. Triển khai lên HA, xoá `/data/rwv-tuning.json` thử nghiệm cũ, đo lại YouTube/IPTV qua Wi-Fi.
+
 ## V2.9.341 (17/12/2026) — mở lại công cụ đo tốc độ mạng `net_bench` trên cổng 18099
 
 - **Nguyên nhân**: nút "Đo tốc độ mạng" của P4/S3 (`components/net_bench`) tải `http://<HA>:18099/bench8m.bin`, nhưng add-on không có dịch vụ nào ở cổng 18099 (curl trả `000`) → phép đo luôn 0 KB/s, không có số liệu TCP thô trước/sau tối ưu Wi-Fi.

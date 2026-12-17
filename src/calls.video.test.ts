@@ -204,7 +204,10 @@ describe('/call/video — man P4 nhan HINH cua dien thoai', () => {
     page.ws.send(videoFrame(Buffer.from([9, 9, 9])));
     await sleep(150);
     // khong nhan duoc khung: hang doi rong (moi tin deu la text JSON cua /calls/web, khong lien quan)
-    expect(ok2.inbox.nextBin() instanceof Promise).toBe(true);
+    // (17/12/2026) Gan catch de promise cho 3 s khong thanh unhandled rejection sau khi test ket thuc.
+    const noFrame = ok2.inbox.nextBin();
+    noFrame.catch(() => { });
+    expect(noFrame instanceof Promise).toBe(true);
     ok2.ws.close();
   });
 

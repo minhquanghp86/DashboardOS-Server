@@ -3551,7 +3551,10 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       //
       // Bỏ nguyên khung (không bỏ một phần) để không bao giờ sinh khung rách.
       const backlog = broadcaster.backlogBytes(dev.deviceId);
-      const highWater = tuning().wsHighWaterBytes ?? WS_HIGH_WATER_BYTES;
+      // (17/12/2026) Wi-Fi P4: hạ trần tồn đọng gửi xuống 128 KB (LAN vẫn 192 KB) để bớt độ trễ xếp hàng khi
+      // đường truyền 2,4 GHz có mất gói/spike; adaptive cũng thấy tồn đọng sớm hơn (maxBacklogBytes 128 KB).
+      const isWifiDev = dev.sb?.nw?.k === 'wifi';
+      const highWater = tuning().wsHighWaterBytes ?? (isWifiDev ? 131_072 : WS_HIGH_WATER_BYTES);
       // (01/10/2026) NGHEN -> NUA DO PHAN GIAI (chi thiet bi half=1: P4). Do that 01/10 sang: YouTube thuong khung day du
       // ~42 KB, WiFi P4 yeu di -> ton dong 200 -> 934 KB, ping P4 2 s, WebSocket roi/noi lai, dung hinh ~40 s moi lan.
       // Ton dong qua NUA nguong bo khung -> gui khung nua (1/4 byte) toi NET_HALF_HOLD_MS sau lan nghen cuoi. Van chi ap
@@ -4284,6 +4287,14 @@ export function runAdaptiveTick(): void {
     const fbProfile = device.cfg.fbBands || device.cfg.halfVideo
       ? { decodeBudgetRatio: 1.3, maxBacklogBytes: 196_608, intervalBackoffFactor: 1.5,
           intervalStepMs: 17, goodStreakNeeded: 1, cooldownMs: 5_000 } : {};
+    // (17/12/2026) Ho so rieng cho P4 chay Wi-Fi (dev.sb.nw.k = 'wifi', lay tu cam bien "Ket noi mang"):
+    // - Cho phep ha chat luong xuong q25 khi 2,4 GHz yeu/mat goi (q40 khung ~43 KB qua 700 KB/s chi ~16 fps).
+    // - Ha tran ton dong 196 KB -> 128 KB de giam do tre xep hang; adaptive bot nhip som hon.
+    // - probeFloorTtlMs 20 s: mot lan nghen mang khong khoa nhip hang phut sau khi duong truyen da het nghen.
+    // LAN giu nguyen ho so cu (minQuality 40, backlog 196 KB, khong het han floor).
+    const isWifiAdaptive = device.sb?.nw?.k === 'wifi' && device.cfg.fbBands;
+    const wifiProfile = isWifiAdaptive
+      ? { minQuality: 25, maxBacklogBytes: 131_072, probeFloorTtlMs: 20_000 } : {};
     // (26/10/2026) Panel RAT NHO (<=480x272): ghim chat luong dung bang cfg.jpegQuality. Truoc day bo dieu chinh
     // khong nhan duoc mau decode (dec=0) nen dung mai o san 40 -> YouTube mo, tang q trong YAML vo ich.
     const pinQuality = (device.cfg.width ?? 0) <= 480 && (device.cfg.height ?? 0) <= 272;
@@ -4293,7 +4304,7 @@ export function runAdaptiveTick(): void {
     }
     const cfgA = {
       ...DEFAULT_ADAPTIVE_CFG, maxQuality: device.cfg.jpegQuality,
-      ...(pinQuality ? { minQuality: device.cfg.jpegQuality } : {}), ...fbProfile,
+      ...(pinQuality ? { minQuality: device.cfg.jpegQuality } : {}), ...fbProfile, ...wifiProfile,
       // (26/10/2026) Panel nho: tran nhi 100 ms (>=10 fps). Bo dieu chinh dang ghim 150-200 ms du decode chi 55 ms,
       // trong khi link chi ~80 KB/s -> phi 2-3 lan nang luc. Giu 100 ms de con du dia cho nghen bat ngo.
       ...(pinQuality ? { maxIntervalMs: 100 } : {}),

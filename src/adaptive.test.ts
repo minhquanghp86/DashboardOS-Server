@@ -449,4 +449,18 @@ describe('(09/10/2026) nguong tranh nghen do MANG het han', () => {
     const s2 = decideAdaptive({ decodeMs: 5, bytesPerSec: 1000, frameErrors: 0, backlogBytes: 0 }, st, cfgP4, T + 90_000).state;
     expect(s2.probeFloorMs).toBe(50);
   });
+  it('(17/12/2026) heap thap tam thoi (vd net_bench) giam nhip nhung KHONG khoa probeFloor vinh vien', () => {
+    // P4 Wi-Fi ca: minQuality 25, heap sensor tut < 25 KB trong vai giay -> gian nhip, nhung khi heap hoi
+    // phai rut nhip lai ngay (truoc day probeFloorMs ~130 ms khoa ~6 fps hang phut).
+    const cfgWifi = { ...cfgP4, minQuality: 25, maxBacklogBytes: 131_072 };
+    let st = { ...initialAdaptiveState(40, 33, T), quality: 25 };
+    st = decideAdaptive({ decodeMs: 19, bytesPerSec: 250_000, frameErrors: 0, heapFree: 9_000, backlogBytes: 0 }, st, cfgWifi, T + 10_000).state;
+    expect(st.minFrameIntervalMs).toBe(50);
+    expect(st.probeFloorMs).toBeUndefined();
+    // heap hoi -> du 1 mau tot sau cooldown la ve lai 33 ms, khong bi nguong chan.
+    const ok = { decodeMs: 19, bytesPerSec: 250_000, frameErrors: 0, heapFree: 50_000, backlogBytes: 0 };
+    const r = decideAdaptive(ok, st, cfgWifi, T + 16_000);
+    expect(r.changed).toBe(true);
+    expect(r.state.minFrameIntervalMs).toBe(33);
+  });
 });
