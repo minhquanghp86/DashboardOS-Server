@@ -463,4 +463,19 @@ describe('(09/10/2026) nguong tranh nghen do MANG het han', () => {
     expect(r.changed).toBe(true);
     expect(r.state.minFrameIntervalMs).toBe(33);
   });
+  it('(17/12/2026) Wi-Fi networkQualityFirst: nghen mang giam quality (40->30->25) TRUOC khi gian nhip', () => {
+    const cfgWifi = { ...cfgP4, minQuality: 25, maxBacklogBytes: 131_072, networkQualityFirst: true };
+    let st = initialAdaptiveState(40, 33, T);
+    const spike = { decodeMs: null, bytesPerSec: 0, frameErrors: 0, backlogBytes: 200_000 };
+    let r = decideAdaptive(spike, st, cfgWifi, T + 10_000);
+    expect(r.changed).toBe(true);
+    expect(r.state.quality).toBe(30);
+    expect(r.state.minFrameIntervalMs).toBe(33);
+    r = decideAdaptive(spike, r.state, cfgWifi, T + 16_000);
+    expect(r.state.quality).toBe(25);
+    expect(r.state.minFrameIntervalMs).toBe(33);
+    r = decideAdaptive(spike, r.state, cfgWifi, T + 22_000);
+    expect(r.state.quality).toBe(25);
+    expect(r.state.minFrameIntervalMs).toBe(50);
+  });
 });

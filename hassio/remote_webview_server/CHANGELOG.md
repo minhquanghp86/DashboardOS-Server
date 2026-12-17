@@ -1,3 +1,8 @@
+## V2.9.343 (17/12/2026) — P4 Wi-Fi: giảm quality trước khi giãn nhịp khi nghẽn mạng
+
+- **Lý do**: đo thật sau 2.9.342 với YouTube qua Wi-Fi: nghẽn tồn đọng làm bộ điều tiết giãn nhịp 40→54→74→111 ms (9 fps) **trong khi quality vẫn kẹt ở 40** vì nhánh tồn đọng cũ ưu tiên giãn nhịp trước; `minQuality=25` chưa được dùng tới. Trong khi đó ước lượng băng thông ~987 KB/s, khung q25–30 ~30 KB đủ ~24 fps.
+- **Sửa**: thêm cờ `networkQualityFirst` (`src/adaptive.ts`, mặc định `false` — giữ nguyên hành vi LAN/thiết bị khác). Hồ sơ Wi-Fi P4 bật cờ: khi tồn đọng vượt `maxBacklogBytes` thì **giảm quality trước** (40→30→25), chạm sàn mới giãn nhịp (và vẫn ghi `probeFloorMs` như cũ cho nhánh mạng).
+- **Kiểm**: typecheck PASS; thêm test `src/adaptive.test.ts` cho thứ tự quality-first; **789 unit test** PASS.
 ## V2.9.342 (17/12/2026) — hồ sơ adaptive riêng cho P4 chạy Wi-Fi + sửa khoá nhịp sau cú tụt heap
 
 - **Hồ sơ Wi-Fi P4** (`src/deviceManager.ts`, nhận diện qua `dev.sb.nw.k === 'wifi'` từ cảm biến "Kết nối mạng"):

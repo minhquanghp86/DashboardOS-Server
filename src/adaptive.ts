@@ -31,6 +31,9 @@ export type AdaptiveCfg = {
   linkUtilization: number;    // tỉ lệ băng thông đo được được phép dùng (phần còn lại = đệm an toàn)
   /** (09/10/2026) Ngưỡng tránh nghẽn HẾT HẠN sau chừng này ms không nghẽn lại (tồn đọng đã thấp). 0 = không hết hạn. */
   probeFloorTtlMs: number;
+  /** (17/12/2026) Khi tồn đọng mạng cao: GIẢM QUALITY trước (đến sàn) rồi mới giãn nhịp — giữ fps cho video
+   * thay vì tụt còn vài fps q40. Mặc định false (giữ hành vi cũ: giãn nhịp trước) cho LAN/thiết bị khác. */
+  networkQualityFirst?: boolean;
 };
 
 export const DEFAULT_ADAPTIVE_CFG: AdaptiveCfg = {
@@ -330,7 +333,11 @@ export function decideAdaptive(
     if (now - state.lastChangeAt < cfg.cooldownDownMs) {
       return { state: out, changed: false, reason: 'tồn đọng cao nhưng đang trong thời gian trễ' };
     }
-    if (out.minFrameIntervalMs < cfg.maxIntervalMs) {
+    // (17/12/2026) Hồ sơ Wi-Fi: giảm quality trước để khung nhỏ đi, giữ fps; chỉ giãn nhịp khi đã chạm sàn quality.
+    if (cfg.networkQualityFirst && out.quality > cfg.minQuality) {
+      out.quality = Math.max(cfg.minQuality, out.quality - cfg.qualityStepDown);
+      out.lastReason = `ton dong ${sample.backlogBytes}B > ${cfg.maxBacklogBytes}B → giảm quality còn ${out.quality}`;
+    } else if (out.minFrameIntervalMs < cfg.maxIntervalMs) {
       rememberFailure(out, out.minFrameIntervalMs, now, true);
       // (24/09/2026) Biet bang thong thi nhay THANG toi nhip duong truyen chiu duoc,
       // thay vi nhan doi mu (182 -> 364 -> 400 trong khi chi can ~250).

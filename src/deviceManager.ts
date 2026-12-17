@@ -4294,7 +4294,7 @@ export function runAdaptiveTick(): void {
     // LAN giu nguyen ho so cu (minQuality 40, backlog 196 KB, khong het han floor).
     const isWifiAdaptive = device.sb?.nw?.k === 'wifi' && device.cfg.fbBands;
     const wifiProfile = isWifiAdaptive
-      ? { minQuality: 25, maxBacklogBytes: 131_072, probeFloorTtlMs: 20_000 } : {};
+      ? { minQuality: 25, maxBacklogBytes: 131_072, probeFloorTtlMs: 20_000, networkQualityFirst: true } : {};
     // (26/10/2026) Panel RAT NHO (<=480x272): ghim chat luong dung bang cfg.jpegQuality. Truoc day bo dieu chinh
     // khong nhan duoc mau decode (dec=0) nen dung mai o san 40 -> YouTube mo, tang q trong YAML vo ich.
     const pinQuality = (device.cfg.width ?? 0) <= 480 && (device.cfg.height ?? 0) <= 272;
