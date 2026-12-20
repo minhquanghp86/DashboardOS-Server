@@ -35,7 +35,7 @@ import { getToday, speakOnPanel } from "./todayData.js";
 import { parseDoorbell, unlockCall } from "./doorbell.js";
 import { ringtoneExists } from "./ringtone.js";
 import type { DialHooks } from "./dial.js";
-import { Notice, NoticeStore, NotifyRequest, noticeKind, parseNotify, scaleNoticeMedia, shouldPopup, shouldWake } from "./notifications.js";
+import { Notice, NoticeStore, NotifyRequest, cacheBustUrl, noticeKind, parseNotify, scaleNoticeMedia, shouldPopup, shouldWake } from "./notifications.js";
 import { Sound, soundForNotice, soundPrefs } from "./sound.js";
 import { MEDIA_APP_KINDS, RING_APP_KINDS, webAudioGainFor, webAudioWantedFor } from "./webAudio.js";
 import { alarms, type Ringing } from "./alarms.js";
@@ -1608,7 +1608,8 @@ function noticeForShell(n: Notice) {
   // (14/06/2026) `str` = luong MJPEG (tu tham so `camera:`), `pst` = anh tinh du phong. Shell ve <img src=str>
   // (multipart) -> video truc tiep; truoc day chi co `img` (mot khung, khong tu cap nhat).
   return { id: n.id, t: n.title, m: n.message, p: n.priority, ts: n.ts, img: n.image ?? null, vid: n.video ?? null, aud: n.audio ?? null,
-    str: n.stream ?? null, pst: n.poster ?? null, fill: n.fill ?? null, dur: n.duration ?? null, act: !!(n.app || n.url),
+    // (20/12/2026) `_n=<id>` tranh Chromium memory-cache MJPEG theo URL (mo lai cung URL => hien khung cu dung im).
+    str: cacheBustUrl(n.stream, n.id), pst: cacheBustUrl(n.poster, n.id), fill: n.fill ?? null, dur: n.duration ?? null, act: !!(n.app || n.url),
     s: !!n.seen, k: noticeKind(n), ...(n.missed ? { mc: 1 } : {}) };
 }
 

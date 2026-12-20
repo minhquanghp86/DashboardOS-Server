@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 import { describe, expect, it } from "vitest";
-import { isFullMedia, overlayPlan, shouldFill } from "./cameraOverlay.js";
+import { isFullMedia, overlayPlan, shouldFill, withFreshToken } from "./cameraOverlay.js";
 
 describe("overlayPlan — chon nguon hinh cho lop thong bao", () => {
   it("co luong MJPEG thi uu tien luong, poster lam du phong", () => {
@@ -40,5 +40,15 @@ describe("shouldFill — man vuong vs camera 16:9 (23/11/2026)", () => {
   });
   it("fill=false tat lap kin ke ca man vuong", () => {
     expect(shouldFill({ fill: false }, 480, 480, 16 / 9)).toBe(false);
+  });
+});
+
+describe("withFreshToken — tranh Chromium memory-cache MJPEG khi mo lai overlay (20/12/2026)", () => {
+  it("them _o vao URL co san query", () => {
+    expect(withFreshToken("http://127.0.0.1:18080/go2rtc/api/stream.mjpeg?src=ezviz&_n=5", 123)).toBe(
+      "http://127.0.0.1:18080/go2rtc/api/stream.mjpeg?src=ezviz&_n=5&_o=123");
+  });
+  it("them ?_o khi URL khong co query", () => {
+    expect(withFreshToken("http://x/y.jpg", 9)).toBe("http://x/y.jpg?_o=9");
   });
 });

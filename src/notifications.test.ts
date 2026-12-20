@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { NoticeStore, parseNotify, posterForSize, scaleNoticeMedia, shouldPopup, shouldWake, streamForSize } from "./notifications.js";
+import { NoticeStore, cacheBustUrl, parseNotify, posterForSize, scaleNoticeMedia, shouldPopup, shouldWake, streamForSize } from "./notifications.js";
 // Copyright (c) 2026 minhquanghp86
 // Licensed under the Apache License, Version 2.0 (see LICENSE).
 
@@ -107,5 +107,11 @@ describe("stream MJPEG scale theo do phan giai man (22/11/2026)", () => {
   });
   it("URL khong phai go2rtc -> khong sua", () => {
     expect(scaleNoticeMedia({ stream: "https://x/y.mjpg" }, 480, 272).stream).toBe("https://x/y.mjpg");
+  });
+  it("(20/12/2026) cacheBustUrl them _n de Chromium khong dung lai khung MJPEG cu trong memory cache", () => {
+    expect(cacheBustUrl("http://127.0.0.1:1984/api/stream.mjpeg?src=ezviz&w=480&h=480", 2026))
+      .toBe("http://127.0.0.1:1984/api/stream.mjpeg?src=ezviz&w=480&h=480&_n=2026");
+    expect(cacheBustUrl("http://x/y", 7)).toBe("http://x/y?_n=7");
+    expect(cacheBustUrl(null, 7)).toBeNull();
   });
 });

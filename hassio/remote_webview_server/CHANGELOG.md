@@ -1,3 +1,10 @@
+## V2.9.345 (20/12/2026) — sửa thông báo camera automation chỉ hiện ảnh cũ, không chạy thời gian thực
+
+- **Triệu chứng**: trên S3 480×480, khi automation gửi thông báo camera (`priority: urgent`, `camera: ezviz`), overlay hiện ảnh camera nhưng đứng im ở một khung (ảnh cũ), không cập nhật thời gian thực; `net_bench`/go2rtc stream vẫn live 48 frame/4 s.
+- **Nguyên nhân**: URL MJPEG `/go2rtc/api/stream.mjpeg?...` giống hệt nhau cho mọi thông báo; Chromium cache resource multipart theo URL — mở lại `<img>` cùng URL chỉ hiện khung đã lưu trong memory cache và không animate. Đã chứng minh trực tiếp trên Chromium của add-on: cùng URL → ảnh đứng (1 screenshot duy nhất); thêm query khác → ảnh chạy (3 screenshot khác nhau).
+- **Sửa** (`src/notifications.ts`, `src/deviceManager.ts`): thêm `cacheBustUrl()` gắn `_n=<id thông báo>` vào `str`/`pst` khi gửi Shell (`noticeForShell`), để mỗi thông báo có URL MJPEG/poster mới → không trúng memory cache; giữ nguyên dữ liệu gốc trong lịch sử thông báo.
+- **Sửa thêm** (`src/cameraOverlay.ts`, `src/shell/main.ts`): `withFreshToken()` gắn `_o=<thời điểm mở>` mỗi lần `openOverlay` tạo `<img>`/poster → mở lại một thông báo cũ trong danh sách cũng tải luồng mới thay vì khung cache; sửa nối `&_r=` khi thử lại luồng lỗi.
+- **Kiểm**: typecheck PASS; thêm unit test `cacheBustUrl` và `withFreshToken`; **792 unit test** PASS. Kiểm thiết bị thật S3 480×480: gửi thông báo camera `ezviz` → 3 ảnh chụp màn hình cách nhau 2 s có nội dung khác nhau (ảnh camera chạy liên tục).
 ## V2.9.344 (17/12/2026) — P4 Wi-Fi: quality đã chọn là trần, adaptive vẫn được hạ khi nghẽn rồi tự nâng lại
 
 - **Lý do**: P4 có `panel-prefs.json` `qualityPct: 40` → `qualityOverride = 40`; nhánh `qualityOverride` cũ khoá cứng quality nên `minQuality=25`/`networkQualityFirst` của hồ sơ Wi-Fi không có tác dụng (đo thật 2.9.343: fps 20 nhưng quality vẫn 40, `framesSkipped` tăng do backlog vượt 128 KB).

@@ -62,6 +62,15 @@ export function overlayPlan(m: OverlayMedia): OverlayPlan {
 }
 
 /**
+ * (20/12/2026) URL moi cho moi lan mo overlay: Chromium cache resource multipart/x-mixed-replace theo URL —
+ * mo lai cung URL `stream.mjpeg` (vd mo lai thong bao cu trong danh sach) se hien lai khung da luu trong
+ * memory cache va dung im. Gan `_o=<token>` de moi lan mo la mot URL moi -> luong MJPEG chay that.
+ */
+export function withFreshToken(u: string, token: string | number): string {
+  return `${u}${u.includes('?') ? '&' : '?'}_o=${encodeURIComponent(String(token))}`;
+}
+
+/**
  * (23/11/2026) Co nen LAP KIN khung (cover) khong:
  *  - MAC DINH: `contain` (giu nguyen khung hinh, co dai den neu lech ti le) — dung nhu mong doi;
  *  - chi khi automation dat `fill: true` moi dung `cover` (cat 2 mep).

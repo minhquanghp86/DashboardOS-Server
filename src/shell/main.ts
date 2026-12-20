@@ -19,7 +19,7 @@ import { classifyLockGesture } from './lockGesture';
 import { loadClockFont } from './clockFont';
 import { LwData, buildLockWidgets, lwModel } from './lockWidgets';
 import { SbData, dropPath, netIcon, powerIcons, sbKey } from './statusIcons';
-import { isFullMedia, overlayPlan, shouldFill } from '../cameraOverlay';
+import { isFullMedia, overlayPlan, shouldFill, withFreshToken } from '../cameraOverlay';
 import type { HomeLayout } from '../homeLayout';
 
 declare global { interface Window { [k: string]: any } }
@@ -947,6 +947,9 @@ interface Notice { id: number; t: string; m: string; p: 'normal' | 'high' | 'cri
     const fillMode = isFullMedia(n) && shouldFill(n, window.innerWidth, window.innerHeight, 16 / 9);
     const fit = fillMode ? 'cover' : 'contain';
     if (plan.kind === 'stream') {
+      const openToken = Date.now();
+      const src = withFreshToken(plan.src, openToken);
+      const poster = plan.poster ? withFreshToken(plan.poster, openToken) : null;
       const im = el('img', 'ov-img'); im.alt = '';
       // (23/11/2026) Dat style TRUC TIEP (khong chi dua vao CSS): tren P4 do that 23/11/2026 — luat CSS
       // `.ov-card.media-full .ov-img` khong ap vao <img> (khung ve theo kich thuoc tu nhien = anh nho giua man).
@@ -955,10 +958,9 @@ interface Notice { id: number; t: string; m: string; p: 'normal' | 'high' | 'cri
       // Poster: 1 khung tinh hien NGAY (khong doi mang). Luong dat sau nhe de khung dau ghi de poster.
       // (23/11/2026) Poster dat lam BACKGROUND cua the thay vi mot <img> thu hai: chi con MOT lop anh,
       // khong the "khung nho de len anh lon", va khi luong chua co khung thi van thay anh (khong man hinh den).
-      if (plan.poster) {
-        card.style.background = `#000 center/${fit} no-repeat url("${plan.poster}")`;
+      if (poster) {
+        card.style.background = `#000 center/${fit} no-repeat url("${poster}")`;
       }
-      const src = plan.src;
       // (22/11/2026) Khung DAU TIEN cua luong ve xong thi bo poster: khong con 2 lop anh chong nhau (nhin "roi").
       im.addEventListener('load', () => { card.style.background = '#000'; }, { once: true });
       let tries = 0;

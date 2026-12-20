@@ -86,6 +86,16 @@ export function streamForSize(base: string, src: string, w?: number, h?: number)
   return `${url}&w=${sw}&h=${sh}`;
 }
 
+/**
+ * (20/12/2026) Them query cache-bust rieng cho tung thong bao. Chromium cache resource multipart/x-mixed-replace
+ * theo URL: mo lai cung URL MJPEG (vd thong bao camera lan sau) chi hien lai khung cu da luu trong memory cache,
+ * khong animate. Dat `_n=<id thong bao>` => moi thong bao la URL moi -> luong MJPEG chay that.
+ */
+export function cacheBustUrl(u: string | null | undefined, tag: string | number): string | null {
+  if (!u) return null;
+  return `${u}${u.includes('?') ? '&' : '?'}_n=${encodeURIComponent(String(tag))}`;
+}
+
 /** Poster (1 khung tinh) cung scale theo man, de khung dau khong phai giai ma anh 1080p tren ESP32. */
 export function posterForSize(base: string, src: string, w?: number, h?: number): string {
   const url = `${base}/api/frame.jpeg?src=${src}`;
