@@ -913,10 +913,28 @@ interface Notice { id: number; t: string; m: string; p: 'normal' | 'high' | 'cri
   let ovEl: HTMLElement | null = null, ovTimer = 0, ovNotice: Notice | null = null;
   /** (30/10/2026) Trang thai khoa TRUOC khi hien thong bao — tra lai dung khi thong bao ket thuc. */
   let ovWasLocked = false;
+  // (22/12/2026) Huy that su request MJPEG cua overlay truoc khi go khoi DOM.
+  // Chi `ovEl.remove()` khong du: <img src=multipart/x-mixed-replace> da bi tach khoi DOM van tiep tuc
+  // giu ket noi (renderer dong bang/khong doc -> socket ket); chi 6 ket noi/host cua Chromium -> day
+  // lai thi moi trang moi tren 127.0.0.1:18080 (Thoi tiet, Hen gio...) treo vinh vien -> man trang.
+  // Doi src sang data URI 1x1 de Chromium huy request cu, roi moi go khoi DOM.
+  const EMPTY_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  function abortOverlayMedia(box: HTMLElement): void {
+    for (const el of Array.from(box.querySelectorAll('img.ov-img, video.ov-img, audio.ov-aud'))) {
+      if (el instanceof HTMLImageElement) {
+        el.src = EMPTY_IMG;
+      } else if (el instanceof HTMLMediaElement) {
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+      }
+    }
+  }
   function closeOverlay(collapse: boolean): void {
     clearTimeout(ovTimer);
     if (!ovEl) return;
     const n = ovNotice;
+    abortOverlayMedia(ovEl);
     ovEl.remove(); ovEl = null; ovNotice = null;
     if (collapse && n) toast(n, false);
     // (30/10/2026) KET THUC thong bao (timeout hoac cham): tra lai dung trang thai truoc do.

@@ -16,6 +16,8 @@ import { frigateHostIp } from './frigate.js';
 
 const LOCAL = /^(::ffff:)?127\.0\.0\.1$|^::1$/;
 const PREFIX = '/go2rtc/';
+/** (22/12/2026) Ngat ket noi chuyen tiep neu khach KHONG doc du lieu qua nguong nay (ms). */
+const STREAM_STALL_MS = Number(process.env.GO2RTC_STREAM_STALL_MS) > 0 ? Number(process.env.GO2RTC_STREAM_STALL_MS) : 15_000;
 type Target = { host: string; port: number };
 let cache: { t: Target; at: number } | null = null;
 
@@ -58,7 +60,31 @@ export function handleGo2rtcHttp(req: http.IncomingMessage, res: http.ServerResp
   if (!LOCAL.test(req.socket.remoteAddress || '')) { res.writeHead(403); res.end('chi tu man hinh'); return true; }
   go2rtcTarget().then((t) => {
     const up = http.request({ host: t.host, port: t.port, path: '/' + pathname.slice(PREFIX.length) + search, method: req.method,
-      headers: { ...req.headers, host: `${t.host}:${t.port}` } }, (r) => { res.writeHead(r.statusCode || 502, r.headers); r.pipe(res); });
+      headers: { ...req.headers, host: `${t.host}:${t.port}` } }, (r) => {
+      res.writeHead(r.statusCode || 502, r.headers);
+      r.pipe(res);
+      // (22/12/2026) Chong ro ri ket noi MJPEG: <img> da bi tach khoi DOM / tab bi dong bang van de socket
+      // mo (Chromium khong doc tiep) -> day nap buffer cua res mai mai. Khi `writableNeedDrain` giu true
+      // qua STREAM_STALL_MS thi pha ca hai dau: Chromium nhan FIN/RST se tra ket noi ve pool (gioi han 6
+      // ket noi/host), tranh trang moi (Thoi tiet...) tren 127.0.0.1:18080 bi treo trang.
+      let blockedAt = 0;
+      const guard = setInterval(() => {
+        if (res.writableNeedDrain) {
+          if (!blockedAt) blockedAt = Date.now();
+          else if (Date.now() - blockedAt >= STREAM_STALL_MS) {
+            console.warn(`[go2rtc] ngat stream khong doc du lieu sau ${STREAM_STALL_MS} ms: ${req.url || ''}`);
+            clearInterval(guard);
+            up.destroy();
+            res.destroy();
+          }
+        } else blockedAt = 0;
+      }, 1000);
+      guard.unref?.();
+      const cleanup = () => clearInterval(guard);
+      res.on('close', cleanup);
+      res.on('finish', cleanup);
+      r.on('error', cleanup);
+    });
     up.on('error', (e) => { if (!res.headersSent) { res.writeHead(502); res.end(e.message); } else res.destroy(); });
     req.pipe(up);
     res.on('close', () => up.destroy());

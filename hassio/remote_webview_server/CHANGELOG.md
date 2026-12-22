@@ -1,3 +1,9 @@
+## V2.9.346 (22/12/2026) — sửa S3 trắng màn hình: rò rỉ kết nối MJPEG của overlay làm cạn pool kết nối Chromium
+
+- **Triệu chứng**: S3 480×480 mở ứng dụng Thời tiết bị trắng màn hình; sau ~30 s tự quay về màn hình chính (trang đã tải sẵn), mở lại vẫn trắng. Server log `Page.navigate` timeout 30 s, sau đó `khong dong bang duoc "weather": Chrome khong tra loi sau 3000 ms`; CDP `Runtime.evaluate` trên tab weather treo, trong khi các tab `os/home` cũ vẫn chạy.
+- **Nguyên nhân**: Chromium giới hạn số kết nối HTTP đồng thời tới cùng host (`127.0.0.1:18080`). Khi đóng overlay camera, `closeOverlay()` chỉ `ovEl.remove()` mà không hủy `<img src="/go2rtc/api/stream.mjpeg?...">`; ảnh MJPEG đã tách khỏi DOM vẫn giữ request mở (đo được socket `127.0.0.1:18080` tồn tại nhiều giờ, buffer phía server/Chrome đầy và không được đọc). Sau vài thông báo, đủ 6 kết nối bị treo → mọi request mới tới `127.0.0.1:18080` (weather.html, timer.html, resource mới) xếp hàng vĩnh viễn → trắng màn hình. P4 dùng chung Chromium cũng có 1 kết nối MJPEG treo từ 23:13 hôm trước nên cũng sẽ bị khi mở trang mới.
+- **Sửa** (`src/shell/main.ts`): `closeOverlay()` gọi `abortOverlayMedia()` trước khi gỡ DOM — đổi `img.ov-img.src` sang data URI 1×1 để Chromium hủy request MJPEG cũ; với `<video>/<audio>` thì `pause()`, xoá `src` và `load()`.
+- **Sửa thêm** (`src/go2rtcProxy.ts`): guard phía server — nếu response proxy `/go2rtc/*` bị `writableNeedDrain` liên tục quá 15 s (client không đọc) thì hủy cả hai đầu để Chromium nhả kết nối về pool (tự chữa các kết nối đã rò rỉ, cấu hình `GO2RTC_STREAM_STALL_MS`).
 ## V2.9.345 (20/12/2026) — sửa thông báo camera automation chỉ hiện ảnh cũ, không chạy thời gian thực
 
 - **Triệu chứng**: trên S3 480×480, khi automation gửi thông báo camera (`priority: urgent`, `camera: ezviz`), overlay hiện ảnh camera nhưng đứng im ở một khung (ảnh cũ), không cập nhật thời gian thực; `net_bench`/go2rtc stream vẫn live 48 frame/4 s.
