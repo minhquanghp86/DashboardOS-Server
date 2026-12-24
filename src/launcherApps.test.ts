@@ -19,5 +19,13 @@ describe("buildLauncherApps (25/09/2026: menu chia nhom)", () => {
     const noHome = buildLauncherApps(undefined);
     expect(noHome.some(a => a.id === "home" || a.kind === "media")).toBe(false);
   });
+  it("(24/12/2026) nut Tro ly: chi hien tren man co voice (?va=1, P4)", () => {
+    const p4 = buildLauncherApps("http://192.168.1.2:8123/dashboard-mobile/3", true, true, true);
+    const a = p4.find(x => x.id === "assistant");
+    expect(a?.label).toBe("Trợ lý");
+    expect(a?.kind).toBe("assistant");
+    expect(a?.color).toBe("#6366f1");
+    expect(buildLauncherApps("http://192.168.1.2:8123/dashboard-mobile/0", false, true, false).some(x => x.id === "assistant")).toBe(false);
+  });
 
 });

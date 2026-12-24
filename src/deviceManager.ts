@@ -2039,8 +2039,8 @@ async function reloadLauncherTab(device: DeviceSession, tab: Tab): Promise<boole
   }
 }
 
-function homeLayoutFor(homeUrl: string | undefined, hasCamera = true, hasSd = hasCamera): HomeLayout {
-  return resolveLayout(getLauncherConfig().home, buildLauncherApps(homeUrl, hasCamera, hasSd).map((a) => a.id));
+function homeLayoutFor(homeUrl: string | undefined, hasCamera = true, hasSd = hasCamera, hasVoice = true): HomeLayout {
+  return resolveLayout(getLauncherConfig().home, buildLauncherApps(homeUrl, hasCamera, hasSd, hasVoice).map((a) => a.id));
 }
 
 /**
@@ -2051,7 +2051,7 @@ function homeLayoutFor(homeUrl: string | undefined, hasCamera = true, hasSd = ha
 async function applyHomeLayout(except?: DeviceSession): Promise<void> {
   for (const dev of devices.values()) {
     const src = buildLauncherScript(dev.cfg.homeUrl, dev.cfg);
-    const layout = JSON.stringify(homeLayoutFor(dev.cfg.homeUrl, dev.cfg.camPort > 0, dev.cfg.camPort > 0 || dev.cfg.sdPort > 0));
+    const layout = JSON.stringify(homeLayoutFor(dev.cfg.homeUrl, dev.cfg.camPort > 0, dev.cfg.camPort > 0 || dev.cfg.sdPort > 0, !!dev.cfg.voice));
     for (const tab of dev.tabs.values()) {
       try {
         if (tab.launcherScriptId) await tab.session.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: tab.launcherScriptId });
@@ -2107,9 +2107,10 @@ function shellMotion(cfg: DeviceConfig | undefined): 'full' | 'reduced' | 'minim
 export function buildLauncherScript(homeUrl: string | undefined, devCfg?: DeviceConfig): string {
   const hasCamera = !devCfg || devCfg.camPort > 0;
   const hasSd = hasCamera || (devCfg?.sdPort ?? 0) > 0;   // (09/10/2026) S3 co the nho: Thu vien + Quan ly file
+  const hasVoice = !devCfg || !!devCfg.voice;
   const cfg = {
-    apps: buildLauncherApps(homeUrl, hasCamera, hasSd),
-    home: homeLayoutFor(homeUrl, hasCamera, hasSd),
+    apps: buildLauncherApps(homeUrl, hasCamera, hasSd, hasVoice),
+    home: homeLayoutFor(homeUrl, hasCamera, hasSd, hasVoice),
     groups: Object.entries(GROUP_TITLES),
     motion: shellMotion(devCfg),
     urls: {
@@ -2263,6 +2264,16 @@ function openApp(dev: DeviceSession, key: string): Promise<void> {
 
 async function openAppNow(dev: DeviceSession, key: string): Promise<void> {
   if (devices.get(dev.deviceId) !== dev) return;  // phien da bi xoa trong luc lenh nay xep hang
+  // (24/12/2026) Nut/app "Tro ly" (P4): khong mo tab nao — bat/dung voice_assistant san co qua ControlField.Assist
+  // (firmware on_assist: lan 1 start nghe, lan 2 stop). Shell hien the trang thai/cau tra loi qua voice_state.
+  if (key === 'assistant') {
+    if (dev.cfg.voice && dev.cfg.devControl) {
+      noteActivity(dev, 'kich hoat tro ly');
+      broadcaster.sendDeviceControl(dev.deviceId, ControlField.Assist, 1);
+      console.log(`[assist] ${dev.deviceId}: nut Tro ly -> assist (start/stop)`);
+    }
+    return;
+  }
   noteActivity(dev, `mo ung dung ${key}`);
   let tab = dev.tabs.get(key);
   if (!tab) {
@@ -4540,7 +4551,7 @@ export function screenDetail(id: string) {
     tabs: [...dev.tabs.values()].sort((a, b) => b.lastUsed - a.lastUsed).map((t) => ({
       k: t.key, l: t.label, kind: t.kind, active: t.key === dev.activeTabKey, playing: t.mediaPlaying, pinned: t.pinned, used: t.lastUsed,
     })),
-    apps: buildLauncherApps(dev.cfg.homeUrl, hasCamera, hasSd).map((a) => ({ id: a.id, l: a.label, c: a.color, kind: a.kind, p: a.path ?? null })),
+    apps: buildLauncherApps(dev.cfg.homeUrl, hasCamera, hasSd, !!dev.cfg.voice).map((a) => ({ id: a.id, l: a.label, c: a.color, kind: a.kind, p: a.path ?? null })),
     sv: canPlay(dev) ? soundPrefs.get(id) : null,
     tm: dev.timer ? { endsAt: dev.timer.endsAt, label: dev.timer.label } : null,
     al: nx ? { t: nx.time, at: nx.at, l: nx.label } : null,

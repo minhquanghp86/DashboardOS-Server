@@ -11,7 +11,7 @@
 //   - Cham thu muc -> mo; trong che do sap xep keo ung dung ra ngoai khung thu muc -> lay ra; cham chip -> doi ten.
 //   - "Xong" hoac cham cho trong -> thoat. Moi lan tha: gui bo cuc cho server luu (dung chung ca 3 panel).
 // Khong co hieu ung chay lien tuc (rung icon kieu iOS) — moi khung dong la bang thong WiFi toi panel.
-import { el, setText } from './dom';
+import { el, mdi, setText } from './dom';
 import { App, appIcon } from './icons';
 import { DOCK_MAX, FOLDER_MAX, HomeFolder, HomeItem, HomeLayout, isFolder, resolveLayout } from '../homeLayout';
 
@@ -63,7 +63,15 @@ export function mountHome(ctx: HomeCtx): HomeApi {
   const ebReset = el('button', 'eb-b', 'Đặt lại');
   const ebDone = el('button', 'eb-b pri', 'Xong');
   editBar.append(ebHint, ebReset, ebDone);
-  widgets.append(wc, el('div', 'spacer'), wxBox);
+  // (24/12/2026) Nut "Tro ly" co dinh tren man hinh chinh (P4): cham = Shell gui {app:'assistant'} -> server gui
+  // DeviceControl.Assist (firmware on_assist start/stop). Chi hien khi thiet bi/launcher co app assistant (?va=1).
+  const asstApp = byId.get('assistant');
+  const asstBtn = asstApp ? el('button', 'w-assist') : null;
+  if (asstBtn) {
+    asstBtn.append(mdi('mic'), el('span', '', asstApp!.label || 'Trợ lý'));
+    asstBtn.addEventListener('click', (e) => { e.stopPropagation(); if (!editing) ctx.openApp('assistant'); });
+  }
+  widgets.append(wc, el('div', 'spacer'), ...(asstBtn ? [asstBtn] : []), wxBox);
 
   const pager = el('div', 'pager'); const pages = el('div', 'pages'); pager.appendChild(pages);
   const dots = el('div', 'dots');

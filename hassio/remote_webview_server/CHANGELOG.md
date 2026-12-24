@@ -1,3 +1,9 @@
+## V2.9.347 (24/12/2026) — nút "Trợ lý" trên màn hình chính P4
+
+- **Mục tiêu**: có nút bấm trực tiếp trên P4 để kích hoạt/dừng `voice_assistant` khi từ đánh thức khó nhận (giọng đổi, ồn, tiếng Việt), dùng lại hạ tầng giọng nói ESPHome + HA Assist sẵn có — không sửa firmware, không OTA.
+- **Giao diện**: thêm nút tím "Trợ lý" (icon micro + chữ) ở hàng tiện ích màn hình chính (`src/shell/home.ts`, `src/shell/styles.ts`); thêm app "Trợ lý" (`id/kind: assistant`, icon `mdi:account-voice`, nhóm Tiện ích) vào launcher (`src/launcherApps.ts`) để người dùng có thể kéo vào dock/màn hình chính. Chỉ hiện trên thiết bị có `?va=1` (P4); S3 không thấy để tránh nút chết.
+- **Hành vi**: chạm nút/app → Shell gửi `{app:'assistant'}` → `openAppNow()` không mở tab mà gửi `ControlField.Assist=1` (`src/deviceManager.ts`); firmware `on_assist` đảo trạng thái nghe/dừng. Thẻ trạng thái + câu trả lời vẫn do `voice_state → Shell.voice()` hiển thị như cũ. Nút "Trợ lý" trong bảng kéo mép trên giữ nguyên.
+- **Mặc định**: bổ sung icon `mdi:account-voice` vào danh sách tải MDI (`src/launcherConfig.ts`) + icon SVG dự phòng khi chưa có cache (`src/shell/icons.ts`). Không đổi cloud/API key/HA pipeline. Typecheck + build PASS, unit test PASS; kiểm P4 thật: nút hiện, chạm bật/tắt `voice_assistant` (assist_satellite listening → idle), S3 không có nút.
 ## V2.9.346 (22/12/2026) — sửa S3 trắng màn hình: rò rỉ kết nối MJPEG của overlay làm cạn pool kết nối Chromium
 
 - **Triệu chứng**: S3 480×480 mở ứng dụng Thời tiết bị trắng màn hình; sau ~30 s tự quay về màn hình chính (trang đã tải sẵn), mở lại vẫn trắng. Server log `Page.navigate` timeout 30 s, sau đó `khong dong bang duoc "weather": Chrome khong tra loi sau 3000 ms`; CDP `Runtime.evaluate` trên tab weather treo, trong khi các tab `os/home` cũ vẫn chạy.

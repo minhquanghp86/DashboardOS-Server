@@ -31,6 +31,7 @@ export const BUILTIN_PREVIEW: Record<string, string> = {
   media: 'music', weather: 'weather-partly-cloudy', calendar: 'calendar-month-outline', timer: 'timer-outline', browser: 'google-chrome', settings: 'cog-outline',
   rooms: 'home-floor-1', remote: 'remote-tv', todo: 'format-list-checks', photos: 'image-multiple-outline',
   today: 'weather-sunset-up', board: 'note-multiple-outline', solar: 'solar-power-variant-outline', yttv: 'youtube-tv',
+  assistant: 'account-voice',
 };
 
 export const GROUP_TITLES: Record<AppGroup, string> = { nha: 'Nhà', giai_tri: 'Giải trí', tien_ich: 'Tiện ích' };
@@ -125,6 +126,9 @@ export function listAllApps(homeUrl: string | undefined): LauncherAppInfo[] {
   add('tien_ich', 'Bảng tin', 'board', '#ca8a04', `${LOCAL}/board.html`);
   // (01/10/2026) Nhan tin noi bo: panel <-> trang "Dashboard" tren thanh ben HA (src/chat.ts, public/chat.html).
   add('tien_ich', 'Tin nhắn', 'chat', '#2563eb', `${LOCAL}/chat.html`, undefined, 'chat', 'mdi:message-text-outline');
+  // (24/12/2026) Nut/app "Tro ly" tren P4: khong phai trang web — cham de bat/dung voice_assistant co san
+  // (DeviceControl.Assist=6 -> firmware on_assist). Chi man co voice (?va=1, P4) moi hien; khong tao tab.
+  add('tien_ich', 'Trợ lý', 'assistant', '#6366f1', undefined, undefined, 'assistant', 'mdi:account-voice');
   add('tien_ich', 'Báo Mới', 'baomoi', '#15803d', 'https://baomoi.com', undefined, 'baomoi', 'mdi:newspaper-variant-multiple');
   add('tien_ich', 'Giá vàng', 'giavang', '#ca8a04', 'https://webgia.com', undefined, 'giavang', 'mdi:gold');
   add('tien_ich', 'Xổ số', 'xoso', '#dc2626', 'https://www.minhngoc.net.vn', undefined, 'xoso', 'mdi:ticket-confirmation-outline');
@@ -178,13 +182,15 @@ export function listAllApps(homeUrl: string | undefined): LauncherAppInfo[] {
 export const CAMERA_ONLY_APPS = new Set(['camera', 'call']);
 /** (09/10/2026) Can THE NHO (man co camera hoac man chi co the — S3 sd_files). */
 export const SD_APPS = new Set(['gallery', 'files']);
+/** (24/12/2026) Ung dung chi co tren man co tro ly giong noi (?va=1 — P4). */
+export const VOICE_APPS = new Set(['assistant']);
 
 /** Ung dung HIEN tren menu (bo an), gon cho launcher. */
 /** (09/10/2026) Ung dung can Frigate: an khi biet chac nha khong co tich hop Frigate (src/frigate.ts frigateKnown). */
 export const FRIGATE_APPS = new Set(['cams', 'events']);
 
-export function buildLauncherApps(homeUrl: string | undefined, hasCamera = true, hasSd = hasCamera): LauncherApp[] {
+export function buildLauncherApps(homeUrl: string | undefined, hasCamera = true, hasSd = hasCamera, hasVoice = true): LauncherApp[] {
   const noFrigate = frigateKnown() === false;
-  return listAllApps(homeUrl).filter(a => !a.hidden && (hasCamera || !CAMERA_ONLY_APPS.has(a.id)) && (hasSd || !SD_APPS.has(a.id)) && !(noFrigate && FRIGATE_APPS.has(a.id)))
+  return listAllApps(homeUrl).filter(a => !a.hidden && (hasCamera || !CAMERA_ONLY_APPS.has(a.id)) && (hasSd || !SD_APPS.has(a.id)) && (hasVoice || !VOICE_APPS.has(a.id)) && !(noFrigate && FRIGATE_APPS.has(a.id)))
     .map(({ id, label, kind, color, group, url, action, path }) => ({ id, label, kind, color, group, url, action, path }));
 }

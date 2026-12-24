@@ -83,6 +83,9 @@ export function appIcon(app: App, cls = 'app-ic'): HTMLElement {
       line('path', { d: 'M3.5 17l5-5 4 4 3-3 5 5' });
       break;
     case 'timer': line('circle', { cx: '12', cy: '13.5', r: '7.5' }); line('path', { d: 'M12 9.5v4l2.5 2M9.5 2.5h5M19 6l1.5-1.5' }); break;
+    case 'assistant':  // (24/12/2026) Du phong khi chua tai duoc mdi:account-voice (micro + song am)
+      line('rect', { x: '9', y: '3', width: '6', height: '11', rx: '3' }); line('path', { d: 'M5.5 11a6.5 6.5 0 0013 0M12 17.5V21M9 21h6' });
+      break;
     case 'browser':   // (09/10/2026) ung dung Chrome: logo Chrome 4 mau (thay hinh qua dia cau)
       box.appendChild(chromeLogo('74%'));
       return box;
