@@ -142,7 +142,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .w-wx .t { font-size: clamp(18px, 5.5vmin, 34px); font-weight: 600; line-height: 1; }
 .w-wx .s { color: var(--muted); font-size: 0.9em; margin-top: 3px; white-space: nowrap; }
 /* (24/12/2026) Nut "Tro ly" tren man hinh chinh P4 (mau tim, micro + chu) — gui DeviceControl.Assist. */
-.assist-row { display: flex; justify-content: center; flex: none; margin-top: calc(var(--gap) * -0.6); }
+.assist-row { position: relative; display: flex; justify-content: center; flex: none; margin-top: calc(var(--gap) * -3.2); }
 .w-assist { display: flex; align-items: center; gap: clamp(4px, 1vmin, 8px); padding: clamp(5px, 1.2vmin, 9px) clamp(10px, 2.4vmin, 18px);
   border-radius: 999px; background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; cursor: pointer;
   box-shadow: 0 4px 16px rgba(99,102,241,0.35), inset 0 0 0 1px rgba(255,255,255,0.16);
@@ -150,6 +150,9 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .w-assist .ic { width: clamp(16px, 4.2vmin, 27px); height: clamp(16px, 4.2vmin, 27px); }
 .w-assist:active { filter: brightness(0.9); }
 .home.editing .w-assist { visibility: hidden; }
+.asst-toast { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap;
+  padding: 5px 12px; border-radius: 999px; background: rgba(32,38,53,0.96); color: #e5e7eb; font-size: clamp(10px, 1.9vmin, 13px);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(255,255,255,0.1); pointer-events: none; z-index: 3; }
 /* (24/12/2026) Menu nhan giu nut Tro ly: chon Tung cau / Hoi thoai. */
 .asst-pop { position: absolute; inset: 0; z-index: 6; pointer-events: auto; background: rgba(8,10,16,0.58);
   display: flex; align-items: flex-start; justify-content: center; padding: clamp(60px, 15vmin, 120px) var(--pad) 0; }
@@ -165,6 +168,10 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .asst-tx { display: flex; flex-direction: column; min-width: 0; }
 .asst-b { font-size: clamp(13px, 2.6vmin, 18px); font-weight: 600; color: #fff; }
 .asst-s { margin-top: 2px; font-size: clamp(10px, 1.9vmin, 13px); color: var(--muted); }
+.asst-opt.on { background: rgba(99,102,241,0.28); box-shadow: inset 0 0 0 1px rgba(165,180,252,0.55); }
+.asst-on { margin-left: auto; flex: none; padding: 3px 8px; border-radius: 999px; background: #6366f1; color: #fff;
+  font-size: clamp(9px, 1.6vmin, 11px); font-weight: 600; }
+.asst-hint { text-align: center; font-size: clamp(10px, 1.8vmin, 12px); color: var(--muted); padding-top: 2px; }
 .pager { flex: 1; min-height: 0; overflow: hidden; position: relative; }
 .pages { display: flex; height: 100%; }
 .pages.anim { transition: transform 200ms cubic-bezier(.2,.8,.2,1); }

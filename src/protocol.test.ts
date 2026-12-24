@@ -79,6 +79,8 @@ describe("chế độ nút Trợ lý — assistControlValue (24/12/2026)", () =>
   it("giữ 2 = hội thoại, 3 = từng câu; giá trị lạ/truthy cũ về 1, falsy về 0", () => {
     expect(assistControlValue(2)).toBe(2);
     expect(assistControlValue("3")).toBe(3);
+    expect(assistControlValue(4)).toBe(4);
+    expect(assistControlValue(5)).toBe(5);
     expect(assistControlValue(1)).toBe(1);
     expect(assistControlValue(true)).toBe(1);
     expect(assistControlValue("x")).toBe(0);

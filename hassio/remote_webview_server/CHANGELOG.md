@@ -1,3 +1,10 @@
+## V2.9.350 (24/12/2026) — nút "Trợ lý" sát đồng hồ hơn; nhấn giữ chỉ chọn chế độ, nhả tay không kích hoạt nhầm
+
+- **Sửa lỗi nhấn giữ**: menu mở khi giữ 0,55 s nhưng lúc nhả tay vùng option nằm ngay dưới nút nên cú click phát sinh kích hoạt luôn "Từng câu" (giống nhấn 1 lần). Nay menu nuốt click của lần nhả đầu tiên; nhấn giữ chỉ mở bảng, **không bật nghe**.
+- **Chọn chế độ**: chạm **Từng câu** gửi `assist: 4`, chạm **Hội thoại** gửi `assist: 5` (chỉ lưu chế độ trong firmware, có hiển thị toast + đánh dấu "Đang chọn"); sau đó **chạm nút Trợ lý một lần** mới bắt đầu nghe theo chế độ đã chọn. Chạm thường vẫn `assist: 1` bật/dừng.
+- **Vị trí nút**: kéo `.assist-row` sát ngay dưới đồng hồ (margin-top `calc(var(--gap) * -3.2)`), vẫn căn giữa màn hình.
+- **Kiểm**: typecheck + build PASS; cập nhật test `assistControlValue` cho 4/5; unit test PASS.
+
 ## V2.9.349 (24/12/2026) — nhấn giữ nút "Trợ lý" P4 chọn Từng câu / Hội thoại
 
 - **Menu**: nhấn giữ nút tím "Trợ lý" trên màn hình chính P4 ~0,55 s mở bảng "Chọn chế độ trợ lý": **Từng câu** (hỏi một câu rồi quay về từ đánh thức — gửi `assist: 3`) hoặc **Hội thoại** (trả lời xong tự nghe tiếp, không cần gọi lại — gửi `assist: 2`). Chạm ra ngoài để đóng; chạm thường vẫn bật/dừng như cũ (`assist: 1`).

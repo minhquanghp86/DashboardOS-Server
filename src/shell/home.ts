@@ -67,31 +67,67 @@ export function mountHome(ctx: HomeCtx): HomeApi {
   // DeviceControl.Assist (firmware on_assist start/stop). Chi hien khi thiet bi/launcher co app assistant (?va=1).
   const asstApp = byId.get('assistant');
   const asstBtn = asstApp ? el('button', 'w-assist') : null;
-  // (24/12/2026) Nhan giu nut Tro ly -> menu chon che do: Tung cau (assist 3) / Hoi thoai (assist 2).
+  // (24/12/2026) Nhan giu nut Tro ly -> menu chon che do (chi DOI che do, KHONG bat nghe):
+  //   4 = Tung cau, 5 = Hoi thoai; sau do cham nut Tro ly mot lan de bat dau nghe theo che do da chon.
   let asstMenu: HTMLElement | null = null;
+  let asstToast: HTMLElement | null = null;
+  let asstToastTimer: number | undefined;
+  let assistMode = 1;
+  try { if (localStorage.getItem('rwv-assist-mode') === '2') assistMode = 2; } catch { /* bo qua */ }
   const closeAsstMenu = () => { asstMenu?.remove(); asstMenu = null; };
-  const chooseAssist = (mode: number) => { closeAsstMenu(); ctx.send({ assist: mode }); };
+  const chooseAssist = (mode: number) => {
+    assistMode = mode;
+    try { localStorage.setItem('rwv-assist-mode', String(mode)); } catch { /* bo qua */ }
+    closeAsstMenu();
+    ctx.send({ assist: mode === 2 ? 5 : 4 });
+    showAsstToast(mode === 2 ? 'Đã chọn Hội thoại — chạm Trợ lý để nghe' : 'Đã chọn Từng câu — chạm Trợ lý để nghe');
+  };
+  function showAsstToast(text: string): void {
+    clearTimeout(asstToastTimer);
+    asstToast?.remove();
+    if (!asstRow) return;
+    asstToast = el('div', 'asst-toast', text);
+    asstRow.appendChild(asstToast);
+    asstToastTimer = window.setTimeout(() => { asstToast?.remove(); asstToast = null; }, 2200);
+  }
   function openAsstMenu(): void {
     if (editing || asstMenu) return;
     const pop = el('div', 'asst-pop');
     const card = el('div', 'asst-card');
     const mk = (mode: number, icon: string, title: string, sub: string) => {
-      const b = el('button', 'asst-opt');
+      const b = el('button', 'asst-opt' + (assistMode === mode ? ' on' : ''));
       const tx = el('span', 'asst-tx');
       tx.append(el('span', 'asst-b', title), el('span', 'asst-s', sub));
       b.append(mdi(icon), tx);
-      b.addEventListener('click', (ev) => { ev.stopPropagation(); chooseAssist(mode); });
+      if (assistMode === mode) b.append(el('span', 'asst-on', 'Đang chọn'));
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (!menuReady) return;
+        chooseAssist(mode);
+      });
       return b;
     };
+    // Chon mode: 1 = Tung cau, 2 = Hoi thoai
     card.append(
       el('div', 'asst-h', 'Chọn chế độ trợ lý'),
-      mk(3, 'mic', 'Từng câu', 'Hỏi một câu rồi quay về từ đánh thức'),
+      mk(1, 'mic', 'Từng câu', 'Hỏi một câu rồi quay về từ đánh thức'),
       mk(2, 'message', 'Hội thoại', 'Trả lời xong tự nghe tiếp — không cần gọi lại'),
+      el('div', 'asst-hint', 'Chọn xong, chạm nút Trợ lý để bắt đầu'),
     );
     pop.append(card);
+    // (24/12/2026) Menu mo ngay duoi ngon tay dang giu -> PHAI nuot cu click phat sinh luc nha tay,
+    // tranh viec nha tay vo tinh kich hoat option nam ngay duoi nut (loi "nha tay lai giong nhan 1 lan").
+    let menuReady = false;
+    const arm = () => {
+      window.removeEventListener('pointerup', arm, true);
+      window.setTimeout(() => { menuReady = true; }, 90);
+    };
+    window.addEventListener('pointerup', arm, true);
+    window.setTimeout(() => { menuReady = true; }, 1600);
+    pop.addEventListener('click', (ev) => { if (!menuReady) { ev.stopPropagation(); ev.preventDefault(); } }, true);
     pop.addEventListener('pointerdown', (ev) => ev.stopPropagation());
     pop.addEventListener('pointerup', (ev) => ev.stopPropagation());
-    pop.addEventListener('click', (ev) => { ev.stopPropagation(); closeAsstMenu(); });
+    pop.addEventListener('click', (ev) => { ev.stopPropagation(); if (menuReady) closeAsstMenu(); });
     card.addEventListener('click', (ev) => ev.stopPropagation());
     home.appendChild(pop);
     asstMenu = pop;

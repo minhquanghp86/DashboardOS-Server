@@ -80,7 +80,8 @@ export enum ControlField {
   Mute = 4,
   Aec = 5,
   // (27/09/2026) Nut "Tro ly" tren Shell: 1 = bat dau nghe (dang nghe thi dung), 0 = dung.
-  // (24/12/2026) them 2 = bat dau HOI THOAI (nghe lien tuc tu nghe lai sau moi cau), 3 = bat dau TUNG CAU.
+  // (24/12/2026) 2 = bat dau HOI THOAI, 3 = bat dau TUNG CAU (legacy); 4 = chi chon che do Tung cau,
+  // 5 = chi chon che do Hoi thoai (chua bat nghe; cham nut lan sau moi bat theo che do da chon).
   Assist = 6,
   // (30/09/2026) Server -> thiet bi: man hinh DANG PHAT video/am thanh (1/0). Firmware (on_media_playing) tam dung
   // tu danh thuc/AEC trong luc phat. Firmware cu bo qua truong la.
@@ -104,7 +105,7 @@ export enum ControlField {
 /** (24/12/2026) Chuan hoa msg.assist tu Shell: 0 dung, 1 dao nghe/dung, 2 hoi thoai lien tuc, 3 tung cau. */
 export function assistControlValue(raw: unknown): number {
   const v = Number(raw);
-  return v === 2 ? 2 : v === 3 ? 3 : v ? 1 : 0;
+  return v === 2 ? 2 : v === 3 ? 3 : v === 4 ? 4 : v === 5 ? 5 : v ? 1 : 0;
 }
 
 export interface DeviceStateInfo {
