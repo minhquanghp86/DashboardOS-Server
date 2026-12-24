@@ -142,11 +142,12 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .w-wx .t { font-size: clamp(18px, 5.5vmin, 34px); font-weight: 600; line-height: 1; }
 .w-wx .s { color: var(--muted); font-size: 0.9em; margin-top: 3px; white-space: nowrap; }
 /* (24/12/2026) Nut "Tro ly" tren man hinh chinh P4 (mau tim, micro + chu) — gui DeviceControl.Assist. */
-.w-assist { display: flex; align-items: center; gap: clamp(6px, 1.6vmin, 12px); padding: clamp(8px, 2vmin, 14px) clamp(12px, 3vmin, 22px);
+.assist-row { display: flex; justify-content: center; flex: none; margin-top: calc(var(--gap) * -0.6); }
+.w-assist { display: flex; align-items: center; gap: clamp(4px, 1vmin, 8px); padding: clamp(5px, 1.2vmin, 9px) clamp(10px, 2.4vmin, 18px);
   border-radius: 999px; background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; cursor: pointer;
   box-shadow: 0 4px 16px rgba(99,102,241,0.35), inset 0 0 0 1px rgba(255,255,255,0.16);
-  font-size: clamp(13px, 3.4vmin, 22px); font-weight: 600; white-space: nowrap; }
-.w-assist .ic { width: clamp(20px, 5.2vmin, 34px); height: clamp(20px, 5.2vmin, 34px); }
+  font-size: clamp(11px, 2.5vmin, 18px); font-weight: 600; white-space: nowrap; }
+.w-assist .ic { width: clamp(16px, 4.2vmin, 27px); height: clamp(16px, 4.2vmin, 27px); }
 .w-assist:active { filter: brightness(0.9); }
 .home.editing .w-assist { visibility: hidden; }
 .pager { flex: 1; min-height: 0; overflow: hidden; position: relative; }

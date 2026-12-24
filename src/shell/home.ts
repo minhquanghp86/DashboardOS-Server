@@ -71,12 +71,16 @@ export function mountHome(ctx: HomeCtx): HomeApi {
     asstBtn.append(mdi('mic'), el('span', '', asstApp!.label || 'Trợ lý'));
     asstBtn.addEventListener('click', (e) => { e.stopPropagation(); if (!editing) ctx.openApp('assistant'); });
   }
-  widgets.append(wc, el('div', 'spacer'), ...(asstBtn ? [asstBtn] : []), wxBox);
+  // (24/12/2026) Nut Tro ly nam GIUA man hinh, ngay duoi dong ho / icon Nguon-mang (hang rieng giua widgets va luoi),
+  // khong con chen giua dong ho va The thoi tiet. Kich thuoc nho gon hon (xem .w-assist).
+  widgets.append(wc, el('div', 'spacer'), wxBox);
+  const asstRow = asstBtn ? el('div', 'assist-row') : null;
+  if (asstRow && asstBtn) asstRow.append(asstBtn);
 
   const pager = el('div', 'pager'); const pages = el('div', 'pages'); pager.appendChild(pages);
   const dots = el('div', 'dots');
   const dock = el('div', 'dock');
-  home.append(widgets, pager, dots, dock, editBar);
+  home.append(widgets, ...(asstRow ? [asstRow] : []), pager, dots, dock, editBar);
   ctx.root.insertBefore(home, ctx.root.firstChild);
   document.title = 'Ứng dụng';
 

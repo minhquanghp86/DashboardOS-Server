@@ -1,3 +1,9 @@
+## V2.9.348 (24/12/2026) — nút "Trợ lý" P4: chuyển ra giữa màn hình, thu nhỏ
+
+- **Giao diện** (`src/shell/home.ts`, `src/shell/styles.ts`): nút tím "Trợ lý" không còn nằm giữa đồng hồ và Thẻ thời tiết; thêm hàng `.assist-row` căn giữa ngay dưới hàng đồng hồ / icon nguồn-mạng (giữa `widgets` và lưới ứng dụng). Kích thước thu gọn (font `clamp(11px,2.5vmin,18px)`, padding `clamp(5px,1.2vmin,9px)` / `clamp(10px,2.4vmin,18px)`, icon `clamp(16px,4.2vmin,27px)`).
+- **Giữ nguyên hành vi**: chỉ hiện khi có app `assistant` (`?va=1`, P4); chạm gửi `{app:'assistant'}` → `DeviceControl.Assist=1`; ẩn khi ở chế độ sắp xếp.
+- **Kiểm**: typecheck + build PASS; 78 file / 793 unit test PASS; ảnh `/screens/shot` P4 xác nhận nút nhỏ căn giữa dưới hàng giờ/icon nguồn-mạng.
+
 ## V2.9.347 (24/12/2026) — nút "Trợ lý" trên màn hình chính P4
 
 - **Mục tiêu**: có nút bấm trực tiếp trên P4 để kích hoạt/dừng `voice_assistant` khi từ đánh thức khó nhận (giọng đổi, ồn, tiếng Việt), dùng lại hạ tầng giọng nói ESPHome + HA Assist sẵn có — không sửa firmware, không OTA.
