@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 import { describe, expect, it } from "vitest";
-import { ControlField, buildDeviceControlPacket, parseDeviceStatePacket, CURRENTURL_HEADER_BYTES, Encoding, FLAG_HALF_SCALE, FLAG_IS_FULL_FRAME, FLAG_LAST_OF_FRAME, MsgType, buildCurrentURLPacket, buildFramePackets, buildSetDisplayURLPacket, parseFrameHeader } from "./protocol.js";
+import { ControlField, assistControlValue, buildDeviceControlPacket, parseDeviceStatePacket, CURRENTURL_HEADER_BYTES, Encoding, FLAG_HALF_SCALE, FLAG_IS_FULL_FRAME, FLAG_LAST_OF_FRAME, MsgType, buildCurrentURLPacket, buildFramePackets, buildSetDisplayURLPacket, parseFrameHeader } from "./protocol.js";
 
 describe("giao thức khung — cờ nửa độ phân giải (24/09/2026)", () => {
   const rect = { x: 0, y: 0, w: 1024, h: 600, data: Buffer.alloc(20_000, 7) };
@@ -71,5 +71,20 @@ describe("DeviceControl / DeviceState (25/09/2026: thanh truot + dong ho menu)",
     expect(s.volume).toBeNull();
     expect(s.timeValid).toBe(false);
     expect(parseDeviceStatePacket(Buffer.alloc(5))).toBeNull();
+  });
+});
+
+
+describe("chế độ nút Trợ lý — assistControlValue (24/12/2026)", () => {
+  it("giữ 2 = hội thoại, 3 = từng câu; giá trị lạ/truthy cũ về 1, falsy về 0", () => {
+    expect(assistControlValue(2)).toBe(2);
+    expect(assistControlValue("3")).toBe(3);
+    expect(assistControlValue(1)).toBe(1);
+    expect(assistControlValue(true)).toBe(1);
+    expect(assistControlValue("x")).toBe(0);
+    expect(assistControlValue(0)).toBe(0);
+    expect(assistControlValue(null)).toBe(0);
+    expect(assistControlValue(undefined)).toBe(0);
+    expect(assistControlValue(9)).toBe(1);
   });
 });

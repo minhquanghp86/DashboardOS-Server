@@ -150,6 +150,21 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .w-assist .ic { width: clamp(16px, 4.2vmin, 27px); height: clamp(16px, 4.2vmin, 27px); }
 .w-assist:active { filter: brightness(0.9); }
 .home.editing .w-assist { visibility: hidden; }
+/* (24/12/2026) Menu nhan giu nut Tro ly: chon Tung cau / Hoi thoai. */
+.asst-pop { position: absolute; inset: 0; z-index: 6; pointer-events: auto; background: rgba(8,10,16,0.58);
+  display: flex; align-items: flex-start; justify-content: center; padding: clamp(60px, 15vmin, 120px) var(--pad) 0; }
+.asst-card { width: min(88%, 540px); display: flex; flex-direction: column; gap: clamp(8px, 1.6vmin, 12px);
+  padding: clamp(12px, 2.4vmin, 18px); border-radius: var(--r-lg); background: #202635;
+  box-shadow: 0 14px 40px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,255,255,0.08); }
+.asst-h { text-align: center; font-size: clamp(12px, 2.5vmin, 17px); font-weight: 700; color: #cfd6e4; padding-bottom: 2px; }
+.asst-opt { display: flex; align-items: center; gap: clamp(10px, 2vmin, 14px); width: 100%; text-align: left;
+  padding: clamp(9px, 1.8vmin, 13px) clamp(12px, 2.4vmin, 16px); border-radius: var(--r-md);
+  background: rgba(255,255,255,0.07); cursor: pointer; }
+.asst-opt:active { background: rgba(99,102,241,0.35); }
+.asst-opt .ic { width: clamp(24px, 5vmin, 34px); height: clamp(24px, 5vmin, 34px); color: #a5b4fc; flex: none; }
+.asst-tx { display: flex; flex-direction: column; min-width: 0; }
+.asst-b { font-size: clamp(13px, 2.6vmin, 18px); font-weight: 600; color: #fff; }
+.asst-s { margin-top: 2px; font-size: clamp(10px, 1.9vmin, 13px); color: var(--muted); }
 .pager { flex: 1; min-height: 0; overflow: hidden; position: relative; }
 .pages { display: flex; height: 100%; }
 .pages.anim { transition: transform 200ms cubic-bezier(.2,.8,.2,1); }

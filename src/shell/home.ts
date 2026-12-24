@@ -67,9 +67,59 @@ export function mountHome(ctx: HomeCtx): HomeApi {
   // DeviceControl.Assist (firmware on_assist start/stop). Chi hien khi thiet bi/launcher co app assistant (?va=1).
   const asstApp = byId.get('assistant');
   const asstBtn = asstApp ? el('button', 'w-assist') : null;
+  // (24/12/2026) Nhan giu nut Tro ly -> menu chon che do: Tung cau (assist 3) / Hoi thoai (assist 2).
+  let asstMenu: HTMLElement | null = null;
+  const closeAsstMenu = () => { asstMenu?.remove(); asstMenu = null; };
+  const chooseAssist = (mode: number) => { closeAsstMenu(); ctx.send({ assist: mode }); };
+  function openAsstMenu(): void {
+    if (editing || asstMenu) return;
+    const pop = el('div', 'asst-pop');
+    const card = el('div', 'asst-card');
+    const mk = (mode: number, icon: string, title: string, sub: string) => {
+      const b = el('button', 'asst-opt');
+      const tx = el('span', 'asst-tx');
+      tx.append(el('span', 'asst-b', title), el('span', 'asst-s', sub));
+      b.append(mdi(icon), tx);
+      b.addEventListener('click', (ev) => { ev.stopPropagation(); chooseAssist(mode); });
+      return b;
+    };
+    card.append(
+      el('div', 'asst-h', 'Chọn chế độ trợ lý'),
+      mk(3, 'mic', 'Từng câu', 'Hỏi một câu rồi quay về từ đánh thức'),
+      mk(2, 'message', 'Hội thoại', 'Trả lời xong tự nghe tiếp — không cần gọi lại'),
+    );
+    pop.append(card);
+    pop.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    pop.addEventListener('pointerup', (ev) => ev.stopPropagation());
+    pop.addEventListener('click', (ev) => { ev.stopPropagation(); closeAsstMenu(); });
+    card.addEventListener('click', (ev) => ev.stopPropagation());
+    home.appendChild(pop);
+    asstMenu = pop;
+  }
   if (asstBtn) {
     asstBtn.append(mdi('mic'), el('span', '', asstApp!.label || 'Trợ lý'));
-    asstBtn.addEventListener('click', (e) => { e.stopPropagation(); if (!editing) ctx.openApp('assistant'); });
+    let holdTimer: number | undefined, holdLong = false, holdX = 0, holdY = 0;
+    const cancelHold = () => { clearTimeout(holdTimer); };
+    asstBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      holdLong = false; holdX = e.clientX; holdY = e.clientY;
+      cancelHold();
+      holdTimer = window.setTimeout(() => { holdLong = true; openAsstMenu(); }, 550);
+    });
+    asstBtn.addEventListener('pointermove', (e) => {
+      if (Math.hypot(e.clientX - holdX, e.clientY - holdY) > 14) cancelHold();
+    });
+    asstBtn.addEventListener('pointerup', (e) => {
+      cancelHold();
+      if (holdLong) { e.preventDefault(); e.stopPropagation(); }
+    });
+    asstBtn.addEventListener('pointercancel', cancelHold);
+    asstBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+    asstBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (holdLong) { holdLong = false; return; }
+      if (!editing) ctx.openApp('assistant');
+    });
   }
   // (24/12/2026) Nut Tro ly nam GIUA man hinh, ngay duoi dong ho / icon Nguon-mang (hang rieng giua widgets va luoi),
   // khong con chen giua dong ho va The thoi tiet. Kich thuoc nho gon hon (xem .w-assist).

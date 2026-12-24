@@ -45,7 +45,7 @@ import { getLauncherConfig, saveHomeLayout } from "./launcherConfig.js";
 import { lockWidgetsFor, refreshLockWidgets } from "./lockWidgets.js";
 import { getHaLocation, haLocationCached } from "./haLocation.js";
 import { HomeLayout, resolveLayout } from "./homeLayout.js";
-import { ControlField, DeviceEventKind, DeviceStateInfo, Encoding, VoiceState, FRAME_HEADER_BYTES, TILE_HEADER_BYTES, parseDeviceStatePacket } from "./protocol.js";
+import { ControlField, DeviceEventKind, DeviceStateInfo, Encoding, VoiceState, FRAME_HEADER_BYTES, TILE_HEADER_BYTES, parseDeviceStatePacket, assistControlValue } from "./protocol.js";
 import { tvSwipeKeys, TV_KEY_CODE } from "./gestures.js";
 import { YT_TICK_MS, YtClickState, YtProbe, newYtClickState, planYtClicks, ytHelperJs, ytPointOf } from "./youtubeHelper.js";
 
@@ -1378,7 +1378,9 @@ function handleMenuControl(id: string, payload: unknown, from?: Tab): void {
   }
   // (27/09/2026) Nut / the "Tro ly": bat dau (hoac dung neu dang nghe) / dung.
   if (msg?.assist != null) {
-    if (dev.cfg.voice && dev.cfg.devControl) broadcaster.sendDeviceControl(id, ControlField.Assist, Number(msg.assist) ? 1 : 0);
+    if (dev.cfg.voice && dev.cfg.devControl) {
+      broadcaster.sendDeviceControl(id, ControlField.Assist, assistControlValue(msg.assist));
+    }
     return;
   }
   // (27/09/2026 OS-3) Bo cuc man hinh chinh sau khi keo tha. CHI tu tab he thong dang o /os/home.

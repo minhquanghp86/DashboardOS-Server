@@ -1,3 +1,9 @@
+## V2.9.349 (24/12/2026) — nhấn giữ nút "Trợ lý" P4 chọn Từng câu / Hội thoại
+
+- **Menu**: nhấn giữ nút tím "Trợ lý" trên màn hình chính P4 ~0,55 s mở bảng "Chọn chế độ trợ lý": **Từng câu** (hỏi một câu rồi quay về từ đánh thức — gửi `assist: 3`) hoặc **Hội thoại** (trả lời xong tự nghe tiếp, không cần gọi lại — gửi `assist: 2`). Chạm ra ngoài để đóng; chạm thường vẫn bật/dừng như cũ (`assist: 1`).
+- **Giao thức** (`src/protocol.ts`, `src/deviceManager.ts`): thêm `assistControlValue()` chuẩn hoá 0/1/2/3; giữ tương thích firmware cũ (2/3 cũ được hiểu là bật). `ControlField.Assist` = 6 giá trị 0 dừng, 1 đảo nghe/dừng, 2 hội thoại liên tục, 3 từng câu.
+- **Kiểm**: typecheck + build PASS; unit test protocol/assistControlValue PASS.
+
 ## V2.9.348 (24/12/2026) — nút "Trợ lý" P4: chuyển ra giữa màn hình, thu nhỏ
 
 - **Giao diện** (`src/shell/home.ts`, `src/shell/styles.ts`): nút tím "Trợ lý" không còn nằm giữa đồng hồ và Thẻ thời tiết; thêm hàng `.assist-row` căn giữa ngay dưới hàng đồng hồ / icon nguồn-mạng (giữa `widgets` và lưới ứng dụng). Kích thước thu gọn (font `clamp(11px,2.5vmin,18px)`, padding `clamp(5px,1.2vmin,9px)` / `clamp(10px,2.4vmin,18px)`, icon `clamp(16px,4.2vmin,27px)`).
