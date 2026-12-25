@@ -90,6 +90,10 @@ const PLACE: PlaceRule[] = [
   { re: /_tu_danh_thuc$/, cat: 'voice', sub: 'Đánh thức', title: 'Từ đánh thức', ord: 0 },
   { re: /_wake_word$/, cat: 'voice', sub: 'Đánh thức', title: 'Từ khoá trợ lý chính', ord: 1 },
   { re: /_wake_word_2$/, cat: 'voice', sub: 'Đánh thức', title: 'Từ khoá trợ lý thứ hai', ord: 2 },
+  // (25/12/2026) Nguong danh thuc (number) thuoc muc Tro ly giong noi — khong de roi vao "Khác".
+  { re: /_nguong_danh_thuc$/, cat: 'voice', sub: 'Đánh thức', title: 'Ngưỡng đánh thức', ord: 3 },
+  { re: /_nguong_danh_thuc_e_cu$/, cat: 'voice', sub: 'Đánh thức', title: 'Ngưỡng đánh thức Ê cu', ord: 4 },
+  { re: /_nguong_danh_thuc_alo_bong$/, cat: 'voice', sub: 'Đánh thức', title: 'Ngưỡng đánh thức Alo Bống', ord: 5 },
   { re: /_(finished_speaking_detection|phat_hien_noi_xong)$/, cat: 'voice', sub: 'Nghe', title: 'Phát hiện nói xong' },
   { re: /_(khu_vong_mic_aec|aec)$/, cat: 'voice', sub: 'Micro', title: 'Khử vọng (AEC)', hint: 'Lọc tiếng loa khỏi micro khi trợ lý đang nghe' },
   { re: /_nguon_phat_hien_nguoi$/, cat: 'camera', sub: 'Phát hiện người', title: 'Nguồn phát hiện', ord: 0 },

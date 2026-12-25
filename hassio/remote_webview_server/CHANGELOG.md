@@ -1,3 +1,8 @@
+## V2.9.351 (25/12/2026) — gom "Ngưỡng đánh thức" vào mục Trợ lý giọng nói (không nằm ở "Khác")
+
+- **Cài đặt trên màn (settingsModel)**: thêm luật phân loại cho các number ngưỡng đánh thức (`..._nguong_danh_thuc`, `..._nguong_danh_thuc_e_cu`, `..._nguong_danh_thuc_alo_bong`) → `cat: 'voice'`, nhóm `Đánh thức`, tiêu đề "Ngưỡng đánh thức", "Ngưỡng đánh thức Ê cu", "Ngưỡng đánh thức Alo Bống" (trước đây rơi vào mục "Khác").
+- **Kiểm**: thêm test `settingsModel.test.ts`; typecheck/build PASS; unit test PASS.
+
 ## V2.9.350 (24/12/2026) — nút "Trợ lý" sát đồng hồ hơn; nhấn giữ chỉ chọn chế độ, nhả tay không kích hoạt nhầm
 
 - **Sửa lỗi nhấn giữ**: menu mở khi giữ 0,55 s nhưng lúc nhả tay vùng option nằm ngay dưới nút nên cú click phát sinh kích hoạt luôn "Từng câu" (giống nhấn 1 lần). Nay menu nuốt click của lần nhả đầu tiên; nhấn giữ chỉ mở bảng, **không bật nghe**.
