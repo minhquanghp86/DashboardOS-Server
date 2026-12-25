@@ -1,3 +1,9 @@
+## V2.9.352 (25/12/2026) — ẩn slot trùng HA 2026.12, gọn mục Trợ lý giọng nói
+
+- **Ẩn mục gây rối** (`src/settingsModel.ts`): ẩn `select...assistant_2` ("Trợ lý thứ hai"), `select...wake_word` ("Từ khoá trợ lý chính"), `select...wake_word_2` ("Từ khoá trợ lý thứ hai") khỏi màn Cài đặt P4; chỉ giữ **Từ đánh thức** (select firmware thực sự điều khiển model), **Trợ lý chính** (chọn pipeline Gemini/Groq), **Phát hiện nói xong**, **Khử vọng** và **Ngưỡng đánh thức** dùng chung.
+- **Một ngưỡng chung**: firmware gộp 3 number thành 1 `Ngưỡng đánh thức` (`wake_word_cutoff`, mặc định 0.95) áp cho cả Okay Nabu/Hey Jarvis/Ê cu/Alo Bống; các number `..._e_cu`/`..._alo_bong` cũ ẩn nếu còn sót trong entity registry.
+- **Kiểm**: thêm test `settingsModel.test.ts`; typecheck/build PASS; 78 file/794 unit PASS.
+
 ## V2.9.351 (25/12/2026) — gom "Ngưỡng đánh thức" vào mục Trợ lý giọng nói (không nằm ở "Khác")
 
 - **Cài đặt trên màn (settingsModel)**: thêm luật phân loại cho các number ngưỡng đánh thức (`..._nguong_danh_thuc`, `..._nguong_danh_thuc_e_cu`, `..._nguong_danh_thuc_alo_bong`) → `cat: 'voice'`, nhóm `Đánh thức`, tiêu đề "Ngưỡng đánh thức", "Ngưỡng đánh thức Ê cu", "Ngưỡng đánh thức Alo Bống" (trước đây rơi vào mục "Khác").

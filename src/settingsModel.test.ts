@@ -144,8 +144,13 @@ describe("(08/10/2026) Cai dat kieu iOS — xep muc lon / nhom con", () => {
     expect(by(REAL_P4, "c_man_hinh_cho")).toMatchObject({ cat: "display", sub: "Tự tắt màn hình", title: "Luôn sáng (màn hình chờ)" });
     expect(by(REAL_P4, "_am_luong_video_web")).toMatchObject({ cat: "sound", sub: "Âm lượng" });
     expect(place("number.7_0_guition_jc1060p470c_d35fb5_nguong_danh_thuc", "number", "config", "Ngưỡng đánh thức")).toMatchObject({ cat: "voice", sub: "Đánh thức", title: "Ngưỡng đánh thức" });
-    expect(place("number.7_0_guition_jc1060p470c_d35fb5_nguong_danh_thuc_e_cu", "number", "config", "Ngưỡng đánh thức Ê cu")).toMatchObject({ cat: "voice", sub: "Đánh thức", title: "Ngưỡng đánh thức Ê cu" });
-    expect(place("number.7_0_guition_jc1060p470c_d35fb5_nguong_danh_thuc_alo_bong", "number", "config", "Ngưỡng đánh thức Alo Bống")).toMatchObject({ cat: "voice", sub: "Đánh thức", title: "Ngưỡng đánh thức Alo Bống" });
+    expect(place("number.7_0_guition_jc1060p470c_d35fb5_nguong_danh_thuc_e_cu", "number", "config", "Ngưỡng đánh thức Ê cu")).toMatchObject({ cat: "voice", hide: true });
+    expect(place("number.7_0_guition_jc1060p470c_d35fb5_nguong_danh_thuc_alo_bong", "number", "config", "Ngưỡng đánh thức Alo Bống")).toMatchObject({ cat: "voice", hide: true });
+    expect(place("select.7_0_guition_jc1060p470c_wake_word", "select", "config", "Từ khoá trợ lý chính")).toMatchObject({ cat: "voice", hide: true });
+    expect(place("select.7_0_guition_jc1060p470c_wake_word_2", "select", "config", "Từ khoá trợ lý thứ hai")).toMatchObject({ cat: "voice", hide: true });
+    expect(place("select.7_0_guition_jc1060p470c_assistant_2", "select", "config", "Trợ lý thứ hai")).toMatchObject({ cat: "voice", hide: true });
+    expect(place("select.7_0_guition_jc1060p470c_tu_danh_thuc", "select", "config", "Từ đánh thức")).toMatchObject({ cat: "voice", sub: "Đánh thức" });
+    expect(place("select.7_0_guition_jc1060p470c_assistant", "select", "config", "Trợ lý chính")).toMatchObject({ cat: "voice", sub: "Trợ lý" });
     expect(by(REAL_P4, "_tai_loi_1")).toMatchObject({ cat: "diag", sub: "Hiệu năng", title: "Tải lõi 1" });
     expect(by(REAL_P4, "_khoi_dong_lai")).toMatchObject({ cat: "about", title: "Khởi động lại" });
     expect(by(REAL_P4, "_tieng_luong_camera")).toMatchObject({ cat: "camera", sub: "Âm thanh camera" });
