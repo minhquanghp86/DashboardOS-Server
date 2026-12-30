@@ -1,3 +1,8 @@
+## V2.9.354 (30/12/2026) — phát hiện giọng nói P4 theo khung RMS (tránh gửi im lặng lên cloud)
+
+- **Sửa kiểm tra im lặng** (`src/xiaozhiAudio.ts`): thay ngưỡng RMS toàn file 140 bằng `wavHasSpeech` — đếm khung 20 ms có RMS ≥ 1750 (đo P4 thực tế: phòng yên ~1305, max khung ~1651; giọng nói/TTS ~4300) và cần ≥ 3 khung. Trước đó phòng yên bị coi là có tiếng → cloud chờ ~45s mới timeout.
+- **Kiểm**: thêm test `wavHasSpeech` (WAV speech/nhiễu nền 1300/im lặng); typecheck/build PASS; unit test PASS; giữ nguyên toàn bộ hành vi 2.9.353.
+
 ## V2.9.353 (30/12/2026) — Trợ lý Xiaozhi official cloud (audio Opus end-to-end)
 
 - **App mới `Trợ lý Xiaozhi`** (`public/xiaozhi.html`, launcher id `xiaozhi`, giữ nguyên app `Trợ lý` ESPHome native — **giữ cả 2, không ẩn**; chỉ hiện trên màn có voice `?va=1`). Mở app P4 có `?dev=`, điện thoại mở `https://<ip-HA>:18443/xiaozhi.html`.

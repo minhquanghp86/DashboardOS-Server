@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import WebSocket from 'ws';
 import { camFetch } from './camProxy.js';
 import { isIngress, isLanIp, isLocalBrowser, isLoopback, peerIp } from './requestOrigin.js';
-import { decodeOpusToWav, transcodeToOpusFrames, validateWav, wavRms, wavToPcm } from './xiaozhiAudio.js';
+import { decodeOpusToWav, transcodeToOpusFrames, validateWav, wavHasSpeech, wavToPcm } from './xiaozhiAudio.js';
 import { playPanelCloudPcm, playPanelAudio, speakPanelFallback, stopPanelAudio, stopPanelCloudPcm } from './xiaozhiSpeech.js';
 
 export const XZ_OTA_DEFAULT = 'https://api.tenclass.net/xiaozhi/ota/';
@@ -443,7 +443,7 @@ export class XiaozhiService {
       if (!w.ok) throw Object.assign(new Error(w.error || 'WAV không hợp lệ.'), { status: 400 });
       if ((w.durationSec || 0) < 0.4) throw Object.assign(new Error('Ghi âm quá ngắn — giữ nút lâu hơn.'), { status: 400 });
       if ((w.durationSec || 0) > MAX_VOICE_SEC + 0.5) throw Object.assign(new Error('Ghi âm quá dài.'), { status: 400 });
-      if (wavRms(input) < 140) throw Object.assign(new Error('Không nghe thấy giọng nói — thử nói gần mic hơn.'), { status: 400 });
+      if (!wavHasSpeech(input)) throw Object.assign(new Error('Không nghe thấy giọng nói — thử nói gần mic hơn.'), { status: 400 });
     }
     this.busy = true;
     const tStart = Date.now();

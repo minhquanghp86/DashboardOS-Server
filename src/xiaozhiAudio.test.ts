@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 import { describe, expect, it } from 'vitest';
-import { buildOggOpusFile, normalizeWavSizes, parseOggOpusPackets, validateWav, wavRms, wavToPcm } from './xiaozhiAudio.js';
+import { buildOggOpusFile, normalizeWavSizes, parseOggOpusPackets, validateWav, wavHasSpeech, wavRms, wavToPcm } from './xiaozhiAudio.js';
 
 function wavPcm16(samples = 1600, rate = 16000): Buffer {
   const data = Buffer.alloc(samples * 2);
@@ -38,6 +38,12 @@ describe('xiaozhiAudio', () => {
     expect(wavRms(w)).toBeGreaterThan(1000);
     const sil = Buffer.alloc(44 + 3200); sil.write('RIFF',0,'ascii'); sil.write('WAVE',8,'ascii'); sil.write('fmt ',12,'ascii'); sil.writeUInt32LE(16,16); sil.writeUInt16LE(1,20); sil.writeUInt16LE(1,22); sil.writeUInt32LE(16000,24); sil.writeUInt16LE(16,34); sil.write('data',36,'ascii');
     expect(wavRms(sil)).toBe(0);
+    expect(wavHasSpeech(w)).toBe(true);
+    expect(wavHasSpeech(sil)).toBe(false);
+    // nhieu nen phong ~1300 RMS khong duoc coi la tieng noi
+    const n = Buffer.alloc(44 + 6400); n.write('RIFF',0,'ascii'); n.write('WAVE',8,'ascii'); n.write('fmt ',12,'ascii'); n.writeUInt32LE(16,16); n.writeUInt16LE(1,20); n.writeUInt16LE(1,22); n.writeUInt32LE(16000,24); n.writeUInt16LE(16,34); n.write('data',36,'ascii'); n.writeUInt32LE(6400,40);
+    for (let i = 0; i < 3200; i++) n.writeInt16LE((i % 2 ? 1300 : -1300), 44 + i * 2);
+    expect(wavHasSpeech(n)).toBe(false);
   });
   it('normalizeWavSizes sua kich thuoc data 0xFFFFFFFF tu ffmpeg pipe', () => {
     const w = wavPcm16(1000);

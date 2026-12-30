@@ -217,6 +217,22 @@ export function wavRms(buf: Buffer): number {
   return Math.sqrt(sum / n);
 }
 
+/**
+ * Phat hien co tieng noi trong WAV P4 (RMS tung khung 20 ms >= threshold, it nhat minFrames khung).
+ * Do thuc te P4: phong yen RMS ~1305 (max khung ~1651); giong noi/doc TTS RMS ~4300. Nguong 1750 tranh gui im lang len cloud.
+ */
+export function wavHasSpeech(buf: Buffer, threshold = 1750, minFrames = 3): boolean {
+  const pcm = wavToPcm(buf);
+  if (pcm.length < 640) return false;
+  let hit = 0;
+  for (let off = 0; off + 640 <= pcm.length; off += 640) {
+    let sum = 0;
+    for (let i = 0; i < 640; i += 2) { const v = pcm.readInt16LE(off + i); sum += v * v; }
+    if (Math.sqrt(sum / 320) >= threshold) { hit++; if (hit >= minFrames) return true; }
+  }
+  return false;
+}
+
 /** Lay PCM s16le tu WAV PCM (bo header/chunk). */
 export function wavToPcm(buf: Buffer): Buffer {
   if (!Buffer.isBuffer(buf) || buf.length < 44 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return Buffer.alloc(0);
