@@ -199,7 +199,9 @@ export async function transcodeToOpusFrames(input: Buffer, timeoutMs = 30_000): 
   if (!input?.length) throw new Error('Thiếu dữ liệu âm thanh');
   const ogg = await runFfmpeg([
     '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn',
-    '-ar', String(XZ_OPUS_RATE), '-ac', '1', '-c:a', 'libopus', '-b:a', '16k',
+    // (30/12/2026) Mic P4 khá nhỏ: lọc rumble + Speech Normalizer (boost giọng nói lên gần peak) trước khi Opus.
+    '-af', 'highpass=f=90,speechnorm=e=12.5:r=0.0001:l=1',
+    '-ar', String(XZ_OPUS_RATE), '-ac', '1', '-c:a', 'libopus', '-b:a', '24k',
     '-frame_duration', String(XZ_OPUS_FRAME_MS), '-application', 'voip', '-f', 'ogg', 'pipe:1',
   ], input, { timeoutMs });
   const packets = parseOggOpusPackets(ogg).filter((p) => p.length > 0 && !p.subarray(0, 8).equals(Buffer.from('OpusHead')) && !p.subarray(0, 8).equals(Buffer.from('OpusTags')));
@@ -221,14 +223,15 @@ export function wavRms(buf: Buffer): number {
  * Phat hien co tieng noi trong WAV P4 (RMS tung khung 20 ms >= threshold, it nhat minFrames khung).
  * Do thuc te P4: phong yen RMS ~1305 (max khung ~1651); giong noi/doc TTS RMS ~4300. Nguong 1750 tranh gui im lang len cloud.
  */
-export function wavHasSpeech(buf: Buffer, threshold = 1750, minFrames = 3): boolean {
+export function wavHasSpeech(buf: Buffer, threshold = 1550, minRun = 3): boolean {
   const pcm = wavToPcm(buf);
   if (pcm.length < 640) return false;
-  let hit = 0;
+  let run = 0;
   for (let off = 0; off + 640 <= pcm.length; off += 640) {
     let sum = 0;
     for (let i = 0; i < 640; i += 2) { const v = pcm.readInt16LE(off + i); sum += v * v; }
-    if (Math.sqrt(sum / 320) >= threshold) { hit++; if (hit >= minFrames) return true; }
+    if (Math.sqrt(sum / 320) >= threshold) { run++; if (run >= minRun) return true; }
+    else run = 0;
   }
   return false;
 }

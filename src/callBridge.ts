@@ -321,6 +321,17 @@ export function sendFrameToDevice(dev: string, frame: Buffer, src: AudioSource =
 }
 
 /**
+ * (30/12/2026) Gui MOT khung PCM mono 16 kHz 20 ms (640 B) ra loa man, bo qua AGC/EQ/half-duplex va FramePacer.
+ * Dung cho TTS cloud streaming cua Xiaozhi: nguoi goi tu nhip 20 ms va tu xu ly backpressure (khong bi half-duplex
+ * cat 12 dB khi mic P4 nghe thay loa, khong bi FramePacer maxQueue 5 khung lam mat tieng).
+ */
+export function sendRawPcmToPanel(dev: string, monoPcm: Buffer): boolean {
+  if (!dev || !monoPcm?.length) return false;
+  const wire = speakerWire(dev, monoPcm);
+  return sendPanelAudio(dev, wire, 'speaker');
+}
+
+/**
  * (09/12/2026) Dinh dang THAT cua mot goi 20 ms tren duong xuong loa man: MONO -> [8 kHz] -> [STEREO].
  * Dung CHUNG cho `sendToSpeaker()` va `sendToDevice()` de moi goi xuong loa deu cung mot dinh dang (truoc day
  * `sendToDevice()` gui 640 B mono trong khi duong chinh gui 1280 B stereo tren CUNG mot loa).

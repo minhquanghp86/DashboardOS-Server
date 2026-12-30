@@ -54,6 +54,7 @@ export interface XiaozhiLiveView { active: boolean; status: 'listening' | 'think
 interface HandsfreeSession {
   dev: string; unsub: () => void; timer: NodeJS.Timeout;
   preRoll: Buffer[]; utter: Buffer[]; speechFrames: number; silenceMs: number;
+  noise: number; voicedRun: number;
   speaking: boolean; busy: boolean; lastVoiceAt: number; startedAt: number;
   status: 'listening' | 'thinking' | 'replying'; user?: string; reply?: string;
 }
@@ -555,7 +556,7 @@ export class XiaozhiService {
     if (!startCall(dev)) return false;
     const l: HandsfreeSession = {
       dev, unsub: () => {}, timer: setInterval(() => {}, 1000), preRoll: [], utter: [],
-      speechFrames: 0, silenceMs: 0, speaking: false, busy: false,
+      speechFrames: 0, silenceMs: 0, noise: 0, voicedRun: 0, speaking: false, busy: false,
       lastVoiceAt: Date.now(), startedAt: Date.now(), status: 'listening',
     };
     clearInterval(l.timer);
@@ -588,12 +589,17 @@ export class XiaozhiService {
       let sum = 0; let n = 0;
       for (let i = 0; i + 1 < frame.length; i += 2) { const v = frame.readInt16LE(i); sum += v * v; n++; }
       const rms = n ? Math.sqrt(sum / n) : 0;
-      const voiced = rms >= 1750;
+      const thr = Math.max(1550, l.noise * 1.18);
+      const voiced = rms >= thr;
       if (!l.speaking) {
+        if (!voiced) { l.voicedRun = 0; l.noise = l.noise ? l.noise * 0.97 + rms * 0.03 : rms; }
         l.preRoll.push(frame); if (l.preRoll.length > 15) l.preRoll.shift();
         if (voiced) {
-          l.speaking = true; l.utter = l.preRoll.slice(); l.preRoll = [];
-          l.utter.push(frame); l.speechFrames = 1; l.silenceMs = 0; l.lastVoiceAt = Date.now();
+          l.voicedRun++;
+          if (l.voicedRun >= 3) { // 3 khung 20ms lien tiep moi bat dau (tranh nhieu phong)
+            l.speaking = true; l.utter = l.preRoll.slice(); l.preRoll = []; l.voicedRun = 0;
+            l.speechFrames = 3; l.silenceMs = 0; l.lastVoiceAt = Date.now();
+          }
         }
       } else {
         l.utter.push(frame);
@@ -607,7 +613,7 @@ export class XiaozhiService {
   private finalizeUtterance(l: HandsfreeSession): void {
     if (this.live !== l || l.busy) return;
     const raw = Buffer.concat(l.utter);
-    l.utter = []; l.preRoll = []; l.speaking = false; l.silenceMs = 0; l.speechFrames = 0;
+    l.utter = []; l.preRoll = []; l.speaking = false; l.silenceMs = 0; l.speechFrames = 0; l.voicedRun = 0;
     if (raw.length < 16000 * 2 * 0.5) return; // < 0.5s
     const wav = pcmToWav(raw, 16000, 1, 16);
     l.busy = true; l.status = 'thinking'; l.user = undefined; l.reply = undefined;
@@ -618,7 +624,7 @@ export class XiaozhiService {
       if (this.live !== l) return;
       l.busy = false; l.status = 'listening'; l.lastVoiceAt = Date.now();
       // doi duplex/AGC on dinh sau khi phat TTS
-      setTimeout(() => { if (this.live === l) { l.preRoll = []; l.utter = []; l.speaking = false; l.silenceMs = 0; } }, 400);
+      setTimeout(() => { if (this.live === l) { l.preRoll = []; l.utter = []; l.speaking = false; l.silenceMs = 0; l.voicedRun = 0; } }, 400);
     }).catch((e) => {
       if (this.live !== l) return;
       const aborted = (e as any)?.code === 'ABORTED' || /Đã dừng/.test((e as Error)?.message || '');

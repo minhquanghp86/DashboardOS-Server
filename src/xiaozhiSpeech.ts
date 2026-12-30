@@ -10,7 +10,7 @@ import { callService, getRegistry, haReady } from './haSettings.js';
 import { findDeviceByMac, macFromDeviceId } from './settingsModel.js';
 import { speakOnPanel } from './todayData.js';
 import { holdVoice, releaseVoice } from './audioOut.js';
-import { framePacer, sendToSpeaker } from './callBridge.js';
+import { framePacer, sendRawPcmToPanel, sendToSpeaker } from './callBridge.js';
 
 /** Tim media_player cua man hinh ESPHome theo deviceId "esp32-<mac>" (giong speakOnPanel). */
 export async function panelMediaPlayer(deviceId: string): Promise<string | null> {
@@ -53,19 +53,22 @@ export async function speakPanelFallback(deviceId: string, text: string): Promis
 
 
 // ── Phat PCM cloud TTS qua loa P4 (streaming) ─────────────────────────────────────────────────────────────────────
-// Khong dung media_player.play_media URL (ESPHome speaker 2026.12 bi ket state "playing" voi WAV/FLAC).
-// PCM: 16 kHz mono s16le; gui 640 B/20 ms qua sendToSpeaker, holdVoice chan tieng Chrome. Nhan PCM theo chunk tu
-// ffmpeg stream (OpusStreamDecoder) de bat dau phat ngay khi cloud gui TTS, khong cho het cau.
+// Khong dung media_player.play_media URL (ESPHome speaker 2026.12 bi ket state "playing" voi WAV/FLAC) va khong dung
+// sendToSpeaker (co AGC/EQ/half-duplex + FramePacer maxQueueFrames=5 -> rop/giat khi stream). Gui raw stereo frame
+// qua sendRawPcmToPanel voi nhip 20 ms tu canh: doi 256 ms prebuffer de chong underrun, khong bao gio bo khung.
 const FRAME_BYTES = 640; // 20 ms mono 16 kHz 16-bit
-const PREBUFFER_BYTES = 1920; // 60 ms
+const PREBUFFER_BYTES = 8192; // ~256 ms
 
 export class PanelPcmStream {
   private q = Buffer.alloc(0);
   private timer: NodeJS.Timeout | null = null;
   private started = false;
   private ending = false;
-  stopped = false;
   private logged = false;
+  private nextAt = 0;
+  private underruns = 0;
+  private aborted = false;
+  stopped = false;
   done: Promise<void>;
   private resolveDone!: () => void;
   constructor(private dev: string, private onFirst?: () => void) {
@@ -73,43 +76,65 @@ export class PanelPcmStream {
     holdVoice(dev);
   }
   push(pcm: Buffer): void {
-    if (this.stopped || !pcm?.length) return;
+    if (this.stopped || this.aborted || !pcm?.length) return;
     this.q = this.q.length ? Buffer.concat([this.q, pcm]) : Buffer.from(pcm);
-    this.ensureTimer();
+    if (!this.started) { if (this.ending || this.q.length >= PREBUFFER_BYTES) this.startLoop(); }
+    else if (!this.timer) { this.schedule(Math.max(0, this.nextAt - Date.now())); }
   }
-  end(): void { if (!this.stopped) { this.ending = true; this.ensureTimer(); } }
-  private ensureTimer(): void { if (!this.timer && !this.stopped) this.timer = setInterval(() => this.tick(), 20); }
+  end(): void { if (!this.stopped) { this.ending = true; if (!this.started) this.startLoop(); } }
+  private startLoop(): void {
+    if (this.stopped || this.started || !this.q.length && !this.ending) return;
+    this.started = true;
+    this.nextAt = Date.now();
+    this.schedule(0);
+  }
+  private schedule(ms: number): void {
+    if (this.stopped || this.timer) return;
+    this.timer = setTimeout(() => { this.timer = null; this.tick(); }, Math.max(0, ms));
+  }
   private tick(): void {
-    if (this.stopped) return;
-    if (!this.started) {
-      if (!this.ending && this.q.length < PREBUFFER_BYTES) return;
-      this.started = true;
-    }
-    if (this.q.length >= FRAME_BYTES) {
-      const f = this.q.subarray(0, FRAME_BYTES);
-      this.q = this.q.subarray(FRAME_BYTES);
-      if (!this.logged) { this.logged = true; console.log(`[xiaozhi] pcm stream phat ${this.dev}`); try { this.onFirst?.(); } catch { /* */ } }
-      sendToSpeaker(this.dev, f, { agc: false, eq: false, gainDb: 0 });
+    if (this.stopped || this.aborted) return;
+    if (this.q.length < FRAME_BYTES) {
+      if (this.ending) { this.flushTail(); this.finish(); return; }
+      // chua du 20 ms: doi packet tiep theo; khong day trang thai (tranh tinh nhip sai)
+      this.underruns++;
+      this.nextAt = Date.now();
       return;
     }
-    if (this.ending) {
-      if (this.q.length >= 2) {
-        const rem = this.q.length & 1 ? this.q.subarray(0, this.q.length - 1) : this.q;
-        sendToSpeaker(this.dev, rem, { agc: false, eq: false, gainDb: 0 });
-      }
-      this.q = Buffer.alloc(0);
-      this.finish();
+    const f = this.q.subarray(0, FRAME_BYTES);
+    this.q = this.q.subarray(FRAME_BYTES);
+    const ok = sendRawPcmToPanel(this.dev, f);
+    if (!ok) {
+      // socket nghen/dong: tra khung lai dau hang doi, thu lai sau 20 ms (khong lam mat tieng)
+      this.q = this.q.length ? Buffer.concat([f, this.q]) : Buffer.from(f);
+      this.nextAt = Date.now() + 20;
+      this.schedule(20);
+      return;
     }
+    if (!this.logged) { this.logged = true; console.log(`[xiaozhi] pcm stream phat ${this.dev}`); try { this.onFirst?.(); } catch { /* */ } }
+    this.nextAt += 20;
+    const now = Date.now();
+    if (this.nextAt < now - 80) this.nextAt = now; // tre qua xa: khong bam bu (tranh burst lam tran ring buffer loa)
+    const wait = Math.max(0, this.nextAt - Date.now());
+    this.schedule(wait);
   }
-  stop(): void { this.finish(); }
+  private flushTail(): void {
+    if (this.q.length < 2) { this.q = Buffer.alloc(0); return; }
+    let tail = this.q.length & 1 ? this.q.subarray(0, this.q.length - 1) : this.q;
+    this.q = Buffer.alloc(0);
+    // gui not phan du (khong day 640 B; sendRawPcmToPanel tu doi stereo theo do dai)
+    try { sendRawPcmToPanel(this.dev, tail); } catch { /* */ }
+  }
+  stop(): void { this.aborted = true; this.finish(); }
   private finish(): void {
     if (this.stopped) return;
     this.stopped = true;
-    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.q = Buffer.alloc(0);
     try { framePacer.reset(this.dev); } catch { /* */ }
     if (panelPcm.get(this.dev) === this) panelPcm.delete(this.dev);
     releaseVoice(this.dev);
+    if (this.logged) console.log(`[xiaozhi] pcm stream xong ${this.dev} (underrun=${this.underruns})`);
     this.resolveDone();
   }
 }
