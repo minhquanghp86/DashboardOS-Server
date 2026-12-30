@@ -1,3 +1,8 @@
+## V2.9.358 (30/12/2026) — VAD theo drms (nhạy giọng nhỏ, kết thúc câu nhanh)
+
+- **VAD phát hiện giọng nói bằng drms (RMS đạo hàm mẫu) thay RMS:** đo P4 thực tế phòng yên RMS ~1305 nhưng drms ~703 (max 790); giọng nói drms ~3233 (max 18860) → tách tiếng nói khỏi nhiễu phòng tốt hơn nhiều. `wavHasSpeech` dùng drms ≥ 850, 2 khung 20 ms liên tiếp; handsfree VAD dùng drms thích nghi `max(820, noiseDrms*1.12)`, bật sau 2 khung, duy trì ngưỡng thấp hơn 0.68× khi đang nói; **silence kết thúc câu 700→400 ms**.
+- **Tăng chuẩn hoá giọng:** `speechnorm=e=20` (trước 12.5), highpass 90 Hz, Opus 24 kbps.
+- **Kiểm P4 thật:** handsfree với TTS: câu kết thúc ~2,6 s, VAD chuyển `thinking` lúc ~2,83 s (≈0,2–0,4 s sau khi hết tiếng), STT đúng “2 cộng 3 bằng mấy?”, phát streaming `underrun=0`, `latencyMs=2274`; PTT/handsfree ổn định. Unit test PASS (cập nhật test mẫu nhiễu phòng).
 ## V2.9.357 (30/12/2026) — sửa TTS bị giật/mất tiếng; tăng độ nhạy mic P4
 
 - **Sửa TTS streaming giật/lag/mất tiếng:** `PanelPcmStream` (`src/xiaozhiSpeech.ts`) không còn gọi `sendToSpeaker()` (đường có AGC/EQ/half-duplex + `FramePacer` `maxQueueFrames=5` → rớt khung, half-duplex cắt 12 dB khi mic nghe loa) mà gửi raw frame stereo 20 ms qua `sendRawPcmToPanel()` mới trong `callBridge.ts` (bỏ qua AGC/EQ/duplex/pacer). Nhịp 20 ms tự canh bằng `setTimeout` (không bám bù burst), prebuffer **256 ms**, nếu queue tạm thiếu thì chờ packet (không đẩy im lặng), nếu socket nghen thì trả khung lại đầu hàng đợi (không mất tiếng); log `pcm stream xong ... underrun=N`. Đo thật P4: câu ngắn STT “2 cộng 3 bằng mấy?” → trả lời 4,0 s tổng, tiếng đầu ~2,3 s, `underrun=0`.

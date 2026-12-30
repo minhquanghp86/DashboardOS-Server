@@ -8,7 +8,7 @@ import { buildOggOpusFile, normalizeWavSizes, parseOggOpusPackets, pcmToWav, val
 
 function wavPcm16(samples = 1600, rate = 16000): Buffer {
   const data = Buffer.alloc(samples * 2);
-  for (let i = 0; i < samples; i++) data.writeInt16LE(Math.round(8000 * Math.sin(i / 10)), i * 2);
+  for (let i = 0; i < samples; i++) data.writeInt16LE(Math.round(8000 * Math.sin(i / 4)), i * 2);
   const h = Buffer.alloc(44);
   h.write('RIFF', 0, 'ascii'); h.writeUInt32LE(36 + data.length, 4); h.write('WAVE', 8, 'ascii');
   h.write('fmt ', 12, 'ascii'); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
@@ -45,7 +45,7 @@ describe('xiaozhiAudio', () => {
     expect(wavHasSpeech(sil)).toBe(false);
     // nhieu nen phong ~1300 RMS khong duoc coi la tieng noi
     const n = Buffer.alloc(44 + 6400); n.write('RIFF',0,'ascii'); n.write('WAVE',8,'ascii'); n.write('fmt ',12,'ascii'); n.writeUInt32LE(16,16); n.writeUInt16LE(1,20); n.writeUInt16LE(1,22); n.writeUInt32LE(16000,24); n.writeUInt16LE(16,34); n.write('data',36,'ascii'); n.writeUInt32LE(6400,40);
-    for (let i = 0; i < 3200; i++) n.writeInt16LE((i % 2 ? 1300 : -1300), 44 + i * 2);
+    for (let i = 0; i < 3200; i++) n.writeInt16LE(Math.round(1300 * Math.sin(i / 60)), 44 + i * 2);
     expect(wavHasSpeech(n)).toBe(false);
   });
   it('normalizeWavSizes sua kich thuoc data 0xFFFFFFFF tu ffmpeg pipe', () => {

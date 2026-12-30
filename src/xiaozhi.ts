@@ -54,7 +54,7 @@ export interface XiaozhiLiveView { active: boolean; status: 'listening' | 'think
 interface HandsfreeSession {
   dev: string; unsub: () => void; timer: NodeJS.Timeout;
   preRoll: Buffer[]; utter: Buffer[]; speechFrames: number; silenceMs: number;
-  noise: number; voicedRun: number;
+  noiseDrms: number; voicedRun: number;
   speaking: boolean; busy: boolean; lastVoiceAt: number; startedAt: number;
   status: 'listening' | 'thinking' | 'replying'; user?: string; reply?: string;
 }
@@ -556,7 +556,7 @@ export class XiaozhiService {
     if (!startCall(dev)) return false;
     const l: HandsfreeSession = {
       dev, unsub: () => {}, timer: setInterval(() => {}, 1000), preRoll: [], utter: [],
-      speechFrames: 0, silenceMs: 0, noise: 0, voicedRun: 0, speaking: false, busy: false,
+      speechFrames: 0, silenceMs: 0, noiseDrms: 0, voicedRun: 0, speaking: false, busy: false,
       lastVoiceAt: Date.now(), startedAt: Date.now(), status: 'listening',
     };
     clearInterval(l.timer);
@@ -586,19 +586,20 @@ export class XiaozhiService {
     for (let off = 0; off + 2 <= pcm.length; off += 640) {
       const frame = pcm.subarray(off, Math.min(pcm.length, off + 640));
       if (frame.length < 2) continue;
-      let sum = 0; let n = 0;
-      for (let i = 0; i + 1 < frame.length; i += 2) { const v = frame.readInt16LE(i); sum += v * v; n++; }
-      const rms = n ? Math.sqrt(sum / n) : 0;
-      const thr = Math.max(1550, l.noise * 1.18);
-      const voiced = rms >= thr;
+      // Drms (dao ham) tach giong noi khoi nhieu phong tot hon RMS: P4 yen drms ~703 (max 790), speech ~3000+.
+      let dsum = 0, prev = frame.readInt16LE(0), n = 1;
+      for (let i = 2; i + 1 < frame.length; i += 2) { const v = frame.readInt16LE(i); const d = v - prev; dsum += d * d; prev = v; n++; }
+      const drms = n > 1 ? Math.sqrt(dsum / (n - 1)) : 0;
+      const thr = Math.max(820, l.noiseDrms * 1.12);
+      const voiced = l.speaking ? drms >= thr * 0.68 : drms >= thr;
       if (!l.speaking) {
-        if (!voiced) { l.voicedRun = 0; l.noise = l.noise ? l.noise * 0.97 + rms * 0.03 : rms; }
+        if (!voiced) { l.voicedRun = 0; l.noiseDrms = l.noiseDrms ? l.noiseDrms * 0.97 + drms * 0.03 : drms; }
         l.preRoll.push(frame); if (l.preRoll.length > 15) l.preRoll.shift();
         if (voiced) {
           l.voicedRun++;
-          if (l.voicedRun >= 3) { // 3 khung 20ms lien tiep moi bat dau (tranh nhieu phong)
+          if (l.voicedRun >= 2) { // 2 khung 20ms lien tiep la bat dau (nhay, khong bat nhieu phong)
             l.speaking = true; l.utter = l.preRoll.slice(); l.preRoll = []; l.voicedRun = 0;
-            l.speechFrames = 3; l.silenceMs = 0; l.lastVoiceAt = Date.now();
+            l.speechFrames = 2; l.silenceMs = 0; l.lastVoiceAt = Date.now();
           }
         }
       } else {
@@ -606,7 +607,7 @@ export class XiaozhiService {
         if (voiced) { l.speechFrames++; l.silenceMs = 0; l.lastVoiceAt = Date.now(); }
         else l.silenceMs += 20;
         const durMs = Math.round(l.utter.length * 20);
-        if ((l.silenceMs >= 700 && l.speechFrames >= 5) || durMs >= 15_000) this.finalizeUtterance(l);
+        if ((l.silenceMs >= 400 && l.speechFrames >= 4) || durMs >= 15_000) this.finalizeUtterance(l);
       }
     }
   }

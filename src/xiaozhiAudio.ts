@@ -200,7 +200,7 @@ export async function transcodeToOpusFrames(input: Buffer, timeoutMs = 30_000): 
   const ogg = await runFfmpeg([
     '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn',
     // (30/12/2026) Mic P4 khá nhỏ: lọc rumble + Speech Normalizer (boost giọng nói lên gần peak) trước khi Opus.
-    '-af', 'highpass=f=90,speechnorm=e=12.5:r=0.0001:l=1',
+    '-af', 'highpass=f=90,speechnorm=e=20:r=0.0001:l=1',
     '-ar', String(XZ_OPUS_RATE), '-ac', '1', '-c:a', 'libopus', '-b:a', '24k',
     '-frame_duration', String(XZ_OPUS_FRAME_MS), '-application', 'voip', '-f', 'ogg', 'pipe:1',
   ], input, { timeoutMs });
@@ -220,17 +220,25 @@ export function wavRms(buf: Buffer): number {
 }
 
 /**
- * Phat hien co tieng noi trong WAV P4 (RMS tung khung 20 ms >= threshold, it nhat minFrames khung).
- * Do thuc te P4: phong yen RMS ~1305 (max khung ~1651); giong noi/doc TTS RMS ~4300. Nguong 1750 tranh gui im lang len cloud.
+ * Phat hien tieng noi trong WAV P4 bang RMS cua dao ham (high-frequency difference) tung khung 20 ms.
+ * Do thuc te P4: phong yen RMS ~1305 nhung drms chi ~703 (max 790); giong noi/TTS drms ~3233 (max 18860).
+ * Drms tach giong noi tot hon RMS nhieu (nhay voi giong nho / xa ma khong bat nham nhieu phong).
  */
-export function wavHasSpeech(buf: Buffer, threshold = 1550, minRun = 3): boolean {
+export function frameDrms(pcm: Buffer, off: number, len: number): number {
+  const n = Math.floor(len / 2);
+  if (n < 2) return 0;
+  let sum = 0, prev = pcm.readInt16LE(off);
+  for (let i = 2; i < n * 2; i += 2) {
+    const v = pcm.readInt16LE(off + i); const d = v - prev; sum += d * d; prev = v;
+  }
+  return Math.sqrt(sum / (n - 1));
+}
+export function wavHasSpeech(buf: Buffer, threshold = 850, minRun = 2): boolean {
   const pcm = wavToPcm(buf);
   if (pcm.length < 640) return false;
   let run = 0;
   for (let off = 0; off + 640 <= pcm.length; off += 640) {
-    let sum = 0;
-    for (let i = 0; i < 640; i += 2) { const v = pcm.readInt16LE(off + i); sum += v * v; }
-    if (Math.sqrt(sum / 320) >= threshold) { run++; if (run >= minRun) return true; }
+    if (frameDrms(pcm, off, 640) >= threshold) { run++; if (run >= minRun) return true; }
     else run = 0;
   }
   return false;
