@@ -233,6 +233,18 @@ export function wavHasSpeech(buf: Buffer, threshold = 1750, minFrames = 3): bool
   return false;
 }
 
+/** Boc PCM s16le mono 16 kHz thanh WAV (44-byte header) de dua vao ffmpeg/cloud. */
+export function pcmToWav(pcm: Buffer, sampleRate = 16000, channels = 1, bits = 16): Buffer {
+  const data = pcm.length & ~1;
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0, 'ascii'); h.writeUInt32LE(36 + data, 4); h.write('WAVE', 8, 'ascii');
+  h.write('fmt ', 12, 'ascii'); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(channels, 22);
+  h.writeUInt32LE(sampleRate, 24); h.writeUInt32LE(sampleRate * channels * (bits / 8), 28);
+  h.writeUInt16LE(channels * (bits / 8), 32); h.writeUInt16LE(bits, 34);
+  h.write('data', 36, 'ascii'); h.writeUInt32LE(data, 40);
+  return Buffer.concat([h, pcm.subarray(0, data)]);
+}
+
 /** Lay PCM s16le tu WAV PCM (bo header/chunk). */
 export function wavToPcm(buf: Buffer): Buffer {
   if (!Buffer.isBuffer(buf) || buf.length < 44 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return Buffer.alloc(0);

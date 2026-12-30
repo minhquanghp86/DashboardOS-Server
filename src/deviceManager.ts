@@ -1525,6 +1525,10 @@ function noticesOf(id: string): NoticeStore {
 // mot cuoc tro chuyen tu mat khi man hinh do da doc het (mo cuoc tro chuyen trong ung dung Tin nhan) hoac cuoc do bi xoa.
 type ChatUnread = (deviceId: string) => { total: number; byConv: Record<string, number> };
 let chatUnread: ChatUnread = () => ({ total: 0, byConv: {} });
+// (30/12/2026) GĐ5: firmware bao wake "Alo Bống" qua voice_state text 'xz_wake' -> mo app Xiaozhi + bat handsfree.
+let xiaozhiWakeHook: ((deviceId: string) => void) | null = null;
+export function setXiaozhiWakeHook(fn: ((deviceId: string) => void) | null): void { xiaozhiWakeHook = fn; }
+
 export function setChatUnreadProvider(fn: ChatUnread): void { chatUnread = fn; }
 /** Goi sau moi thay doi cua Tin nhan: don bao tin nhan da doc + cap nhat so dem (man hinh cho, chuong, bieu tuong). */
 export function chatChanged(): void {
@@ -2420,6 +2424,14 @@ export function repaintRect(dev: DeviceSession, x: number, y: number, w: number,
  */
 export function onDeviceEvent(dev: DeviceSession, kind: number, value: number, text: string): void {
   if (kind === DeviceEventKind.Voice) {
+    if (text === 'xz_wake') {
+      // (30/12/2026) GĐ5 Mức B: P4 vừa nghe "Alo Bống" — mở app Trợ lý Xiaozhi + bật phiên không nút (server dùng call mic).
+      noteActivity(dev, 'danh thuc xiaozhi');
+      dev.locked = false; setSaver(dev, false); dev.lastTouchMs = Date.now();
+      openApp(dev, 'xiaozhi').catch((e: unknown) => console.warn(`[xiaozhi] mo app loi:`, (e as Error).message));
+      try { xiaozhiWakeHook?.(dev.deviceId); } catch (e) { console.warn('[xiaozhi] wake hook loi:', (e as Error).message); }
+      return;
+    }
     const s = Math.min(4, value);
     dev.voice = { s, t: text, at: Date.now() };
     if (s !== VoiceState.Idle) noteActivity(dev, 'tro ly giong noi');

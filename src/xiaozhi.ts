@@ -18,8 +18,9 @@ import crypto from 'node:crypto';
 import WebSocket from 'ws';
 import { camFetch } from './camProxy.js';
 import { isIngress, isLanIp, isLocalBrowser, isLoopback, peerIp } from './requestOrigin.js';
-import { decodeOpusToWav, transcodeToOpusFrames, validateWav, wavHasSpeech, wavToPcm } from './xiaozhiAudio.js';
+import { decodeOpusToWav, pcmToWav, transcodeToOpusFrames, validateWav, wavHasSpeech, wavToPcm } from './xiaozhiAudio.js';
 import { playPanelCloudPcm, playPanelAudio, speakPanelFallback, stopPanelAudio, stopPanelCloudPcm } from './xiaozhiSpeech.js';
+import { endCall, isInCall, onMicListener, startCall } from './callBridge.js';
 
 export const XZ_OTA_DEFAULT = 'https://api.tenclass.net/xiaozhi/ota/';
 export const MAX_VOICE_SEC = 60;
@@ -42,11 +43,19 @@ export interface XiaozhiStateView {
   state: 'need_activation' | 'ready' | 'error' | 'loading';
   activation?: { code: string; message?: string };
   hasToken: boolean; busy: boolean; settings: XiaozhiSettings;
-  conversations: XiaozhiTurn[]; error?: string;
+  conversations: XiaozhiTurn[]; error?: string; live?: XiaozhiLiveView;
 }
 export interface XiaozhiProcessResult {
   ok: true; userText: string; reply: string; convId: string;
   audioUrl?: string; spoken: 'cloud' | 'piper' | null; latencyMs: number;
+}
+export interface XiaozhiLiveView { active: boolean; status: 'listening' | 'thinking' | 'replying'; user?: string; reply?: string; dev?: string }
+
+interface HandsfreeSession {
+  dev: string; unsub: () => void; timer: NodeJS.Timeout;
+  preRoll: Buffer[]; utter: Buffer[]; speechFrames: number; silenceMs: number;
+  speaking: boolean; busy: boolean; lastVoiceAt: number; startedAt: number;
+  status: 'listening' | 'thinking' | 'replying'; user?: string; reply?: string;
 }
 
 function dataDir(): string { return fs.existsSync('/data') ? '/data' : path.join(process.cwd(), 'data'); }
@@ -331,6 +340,7 @@ export class XiaozhiService {
   private otaBusy: Promise<void> | null = null;
   private lastOtaAt = 0;
   private audio = new Map<string, { buf: Buffer; mime: string; exp: number }>();
+  private live: HandsfreeSession | null = null;
   private client: XiaozhiCloudClient;
   constructor() {
     this.cfg = loadConfig();
@@ -412,6 +422,7 @@ export class XiaozhiService {
       ...(this.cfg.activation ? { activation: { code: this.cfg.activation.code, ...(this.cfg.activation.message ? { message: this.cfg.activation.message } : {}) } } : {}),
       hasToken: !!this.cfg.wsToken, busy: this.busy, settings: { ...this.cfg.settings },
       conversations: this.convs.slice(-30), ...(this.lastError && st === 'error' ? { error: this.lastError } : {}),
+      ...(this.live ? { live: { active: true, status: this.live.status, ...(this.live.user ? { user: this.live.user } : {}), ...(this.live.reply ? { reply: this.live.reply } : {}), dev: this.live.dev } } : {}),
     };
   }
   async updateSettings(patch: any): Promise<XiaozhiSettings> {
@@ -434,7 +445,7 @@ export class XiaozhiService {
     if (this.audio.size > 30) { const oldest = [...this.audio.keys()].slice(0, this.audio.size - 30); for (const k of oldest) this.audio.delete(k); }
     return `/xz/audio/${id}`;
   }
-  async processAudio(input: Buffer, source: 'p4' | 'phone', dev?: string): Promise<XiaozhiProcessResult> {
+  async processAudio(input: Buffer, source: 'p4' | 'phone', dev?: string, opts?: { awaitPlayback?: boolean; onTurn?: (t: { userText: string; reply: string; audioUrl?: string }) => void }): Promise<XiaozhiProcessResult> {
     if (this.busy) throw Object.assign(new Error('Đang xử lý lượt trước, thử lại sau ít giây.'), { status: 409 });
     if (!input || !input.length) throw Object.assign(new Error('Thiếu âm thanh.'), { status: 400 });
     if (input.length > MAX_AUDIO_BYTES) throw Object.assign(new Error('Âm thanh quá lớn.'), { status: 413 });
@@ -462,12 +473,16 @@ export class XiaozhiService {
       const latencyMs = Date.now() - tStart;
       this.convs.push({ id: convId, ts: Date.now(), user: userText, reply, latencyMs });
       this.convs = this.convs.slice(-100); this.saveConvs();
+      opts?.onTurn?.({ userText, reply, ...(audioUrl ? { audioUrl } : {}) });
       let spoken: 'cloud' | 'piper' | null = null;
       if (source === 'p4' && dev && this.cfg.settings.autoRead) {
         if (this.cfg.settings.playback === 'cloud' && wavReply) {
           const pcm = wavToPcm(wavReply);
-          if (pcm.length) { void playPanelCloudPcm(dev, pcm).catch(() => {}); spoken = 'cloud'; }
-          else if (await speakPanelFallback(dev, reply)) spoken = 'piper';
+          if (pcm.length) {
+            const playP = playPanelCloudPcm(dev, pcm).catch(() => false);
+            if (opts?.awaitPlayback) await playP; else void playP;
+            spoken = 'cloud';
+          } else if (await speakPanelFallback(dev, reply)) spoken = 'piper';
         } else if (await speakPanelFallback(dev, reply)) spoken = 'piper';
       }
       this.lastError = null;
@@ -481,7 +496,95 @@ export class XiaozhiService {
     this.client.abort();
     if (dev) { stopPanelCloudPcm(dev); await stopPanelAudio(dev).catch(() => false); }
   }
-  close(): void { this.client.close(); }
+
+  // ── GĐ5 Mức B: hội thoại không nút (Alo Bống → startCall mic stream → VAD → cloud → TTS → nghe tiếp) ──────────
+  private liveState(): XiaozhiLiveView | undefined {
+    const l = this.live; if (!l) return undefined;
+    return { active: true, status: l.status, ...(l.user ? { user: l.user } : {}), ...(l.reply ? { reply: l.reply } : {}), dev: l.dev };
+  }
+  private stopSessionTimer(l: HandsfreeSession): void { clearInterval(l.timer); }
+  startHandsfree(dev: string): boolean {
+    if (!dev || !this.cfg.wsToken) return false;
+    if (this.live) {
+      if (this.live.dev === dev) return true;
+      this.stopHandsfree('other-device');
+    }
+    if (isInCall(dev)) { console.warn(`[xiaozhi] ${dev}: dang trong cuoc goi, khong mo handsfree`); return false; }
+    if (!startCall(dev)) return false;
+    const l: HandsfreeSession = {
+      dev, unsub: () => {}, timer: setInterval(() => {}, 1000), preRoll: [], utter: [],
+      speechFrames: 0, silenceMs: 0, speaking: false, busy: false,
+      lastVoiceAt: Date.now(), startedAt: Date.now(), status: 'listening',
+    };
+    clearInterval(l.timer);
+    l.timer = setInterval(() => {
+      if (this.live !== l) return;
+      if (!l.busy && Date.now() - l.lastVoiceAt > 12_000) { this.stopHandsfree('idle'); }
+    }, 1000); l.timer.unref?.();
+    l.unsub = onMicListener(dev, (pcm) => this.onHandsfreePcm(l, pcm));
+    this.live = l;
+    console.log(`[xiaozhi] ${dev}: handsfree bat dau`);
+    return true;
+  }
+  stopHandsfree(reason = 'stop'): void {
+    const l = this.live; if (!l) return;
+    this.live = null;
+    clearInterval(l.timer);
+    try { l.unsub(); } catch { /* */ }
+    stopPanelCloudPcm(l.dev);
+    this.client.abort();
+    endCall(l.dev);
+    console.log(`[xiaozhi] ${l.dev}: handsfree ket thuc (${reason})`);
+  }
+  private onHandsfreePcm(l: HandsfreeSession, pcm: Buffer): void {
+    if (this.live !== l || l.busy) return;
+    if (!pcm?.length) return;
+    // callBridge tra khung 20ms mono 16k (640 B); cat dung khung neu chunk la
+    for (let off = 0; off + 2 <= pcm.length; off += 640) {
+      const frame = pcm.subarray(off, Math.min(pcm.length, off + 640));
+      if (frame.length < 2) continue;
+      let sum = 0; let n = 0;
+      for (let i = 0; i + 1 < frame.length; i += 2) { const v = frame.readInt16LE(i); sum += v * v; n++; }
+      const rms = n ? Math.sqrt(sum / n) : 0;
+      const voiced = rms >= 1750;
+      if (!l.speaking) {
+        l.preRoll.push(frame); if (l.preRoll.length > 15) l.preRoll.shift();
+        if (voiced) {
+          l.speaking = true; l.utter = l.preRoll.slice(); l.preRoll = [];
+          l.utter.push(frame); l.speechFrames = 1; l.silenceMs = 0; l.lastVoiceAt = Date.now();
+        }
+      } else {
+        l.utter.push(frame);
+        if (voiced) { l.speechFrames++; l.silenceMs = 0; l.lastVoiceAt = Date.now(); }
+        else l.silenceMs += 20;
+        const durMs = Math.round(l.utter.length * 20);
+        if ((l.silenceMs >= 900 && l.speechFrames >= 5) || durMs >= 15_000) this.finalizeUtterance(l);
+      }
+    }
+  }
+  private finalizeUtterance(l: HandsfreeSession): void {
+    if (this.live !== l || l.busy) return;
+    const raw = Buffer.concat(l.utter);
+    l.utter = []; l.preRoll = []; l.speaking = false; l.silenceMs = 0; l.speechFrames = 0;
+    if (raw.length < 16000 * 2 * 0.5) return; // < 0.5s
+    const wav = pcmToWav(raw, 16000, 1, 16);
+    l.busy = true; l.status = 'thinking'; l.user = undefined; l.reply = undefined;
+    this.processAudio(wav, 'p4', l.dev, {
+      awaitPlayback: true,
+      onTurn: (t) => { if (this.live === l) { l.status = 'replying'; l.user = t.userText; l.reply = t.reply; } },
+    }).then(() => {
+      if (this.live !== l) return;
+      l.busy = false; l.status = 'listening'; l.lastVoiceAt = Date.now();
+      // doi duplex/AGC on dinh sau khi phat TTS
+      setTimeout(() => { if (this.live === l) { l.preRoll = []; l.utter = []; l.speaking = false; l.silenceMs = 0; } }, 400);
+    }).catch((e) => {
+      if (this.live !== l) return;
+      const aborted = (e as any)?.code === 'ABORTED' || /Đã dừng/.test((e as Error)?.message || '');
+      l.busy = false; l.status = 'listening'; l.lastVoiceAt = Date.now();
+      if (!aborted) console.warn(`[xiaozhi] handsfree loi: ${(e as Error).message}`);
+    });
+  }
+  close(): void { this.stopHandsfree('close'); this.client.close(); }
 }
 
 let singleton: XiaozhiService | null = null;
@@ -549,6 +652,18 @@ export function handleXiaozhiApi(req: http.IncomingMessage, res: http.ServerResp
     if (route === 'settings' && req.method === 'GET') return sendJson(res, 200, { ok: true, settings: svc.cfg.settings });
     if (route === 'settings' && req.method === 'POST') return sendJson(res, 200, { ok: true, settings: await svc.updateSettings(await readJson(req)) });
     if (route === 'clear' && req.method === 'POST') { svc.clearConversations(); return sendJson(res, 200, { ok: true }); }
+    if (route === 'handsfree' && req.method === 'POST') {
+      const body = await readJson(req).catch(() => ({}));
+      const act = String(body?.action || '');
+      const dev = String(body?.dev || q.get('dev') || '');
+      if (act === 'start') {
+        if (!DEV_RE.test(dev)) throw Object.assign(new Error('Thiếu dev hợp lệ'), { status: 400 });
+        if (!svc.startHandsfree(dev)) throw Object.assign(new Error('Không bật được hội thoại không nút (máy bận hoặc chưa kích hoạt).'), { status: 409 });
+        return sendJson(res, 200, { ok: true });
+      }
+      if (act === 'stop') { svc.stopHandsfree('api'); return sendJson(res, 200, { ok: true }); }
+      throw Object.assign(new Error('action phải là start hoặc stop'), { status: 400 });
+    }
     if (route === 'abort' && req.method === 'POST') {
       const body = await readJson(req).catch(() => ({}));
       const dev = body?.dev ?? q.get('dev') ?? undefined;

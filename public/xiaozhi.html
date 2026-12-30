@@ -185,7 +185,7 @@
       return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; e.code = j.code; throw e; } return j; });
     });
   }
-  var S = { state: null, recording: false, processing: false, startPromise: null, wantStop: false, recTimer: 0, media: null, recorder: null, chunks: [], phoneRec: false, phoneStream: null, activeAudio: null, speakOn: true, phoneCancel: false, cancelWant: false };
+  var S = { state: null, recording: false, processing: false, startPromise: null, wantStop: false, recTimer: 0, media: null, recorder: null, chunks: [], phoneRec: false, phoneStream: null, activeAudio: null, speakOn: true, phoneCancel: false, cancelWant: false, live: null, liveWas: false, convSig: '', pollT: 0 };
   var pill = $('pill'), pillTxt = $('pillTxt');
 
   function setPill(txt, cls) { pill.className = 'pill' + (cls ? ' ' + cls : ''); pillTxt.textContent = txt; }
@@ -196,7 +196,7 @@
   }
   function updateDisabled() {
     var busy = S.processing || (S.state && S.state.busy);
-    $('ptt').disabled = !S.state || S.state.state !== 'ready' || S.processing || !!S.state.busy;
+    $('ptt').disabled = !S.state || S.state.state !== 'ready' || S.processing || !!S.state.busy || !!(S.live && S.live.active);
     $('ptt').classList.toggle('busy', !!busy);
     $('btnStop').hidden = !(S.state && S.state.state === 'ready');
   }
@@ -261,12 +261,15 @@
   function applyState(st) {
     S.state = st;
     if (st.state === 'ready') {
-      stopActPoll(); showScreen('main'); setPill('Đã kết nối', 'ok');
+      stopActPoll(); showScreen('main'); setPill('Đã kết nối', 'ok'); startPoll();
       $('btnSet').hidden = false; $('btnStop').hidden = false;
       $('hint').textContent = PHONE ? 'Chạm mic để bắt đầu ghi âm, chạm lần nữa để gửi. Cần quyền micro (HTTPS).' : 'Giữ nút mic để nói · thả tay để gửi · nút vuông để dừng loa.';
       S.speakOn = !!(st.settings && st.settings.autoRead);
+      S.convSig = JSON.stringify(st.conversations || []);
       renderHistory(st.conversations || []);
-      if (!S.recording && !S.processing) { setStatus(st.busy ? 'Đang xử lý…' : 'Sẵn sàng'); setPtt(PHONE ? 'Chạm để nói' : 'Giữ để nói', PHONE ? 'chạm lần nữa để gửi' : 'tiếng Việt', ''); }
+      S.live = st.live && st.live.active ? st.live : null; S.liveWas = !!(S.live && S.live.active);
+      applyLiveUi();
+      if (!(S.live && S.live.active) && !S.recording && !S.processing) { setStatus(st.busy ? 'Đang xử lý…' : 'Sẵn sàng'); setPtt(PHONE ? 'Chạm để nói' : 'Giữ để nói', PHONE ? 'chạm lần nữa để gửi' : 'tiếng Việt', ''); }
       updateDisabled();
       return;
     }
@@ -275,6 +278,29 @@
     showScreen('loading');
   }
   function applyActivation(st) { showActivation(st); }
+  function applyLiveUi() {
+    var live = S.live;
+    if (live && live.active) {
+      S.liveWas = true;
+      var txt = live.status === 'listening' ? 'Đang nghe — nói tự nhiên' : live.status === 'thinking' ? 'Đang xử lý…' : 'Đang trả lời…';
+      setStatus(txt); setPill('Hội thoại', live.status === 'listening' ? 'ok' : 'busy');
+      setPtt('Đang hội thoại', txt, live.status === 'listening' ? 'rec' : 'busy');
+    } else {
+      if (S.liveWas) { S.liveWas = false; setPill('Đã kết nối', 'ok'); if (!S.recording && !S.processing) { setStatus('Sẵn sàng'); setPtt(PHONE ? 'Chạm để nói' : 'Giữ để nói', PHONE ? 'chạm lần nữa để gửi' : 'tiếng Việt', ''); } }
+    }
+  }
+  function pollState() {
+    if (!S.state || S.state.state !== 'ready' || document.visibilityState === 'hidden') return;
+    api('state').then(function (st) {
+      if (!S.state || S.state.state !== 'ready' || st.state !== 'ready') return;
+      S.state.busy = st.busy; S.state.settings = st.settings;
+      var sig = JSON.stringify(st.conversations || []);
+      if (sig !== S.convSig) { S.convSig = sig; renderHistory(st.conversations || []); }
+      S.live = st.live && st.live.active ? st.live : null;
+      applyLiveUi(); updateDisabled();
+    }).catch(function () {});
+  }
+  function startPoll() { if (!S.pollT) S.pollT = setInterval(pollState, 1000); }
   function refreshState(silent) {
     return api('state').then(function (st) {
       if (st.state === 'need_activation') {
@@ -453,6 +479,7 @@
       api('voice?act=cancel', { method: 'POST' }).catch(function () {});
       S.recording = false; setStatus('Đã huỷ'); setPtt('Giữ để nói', 'tiếng Việt', ''); updateDisabled(); return;
     }
+    if (S.live && S.live.active) { api('handsfree', { body: { action: 'stop', dev: DEV || undefined } }).catch(function () {}); S.live = null; S.liveWas = false; setPill('Đã kết nối', 'ok'); setStatus('Đã kết thúc hội thoại'); setPtt(PHONE ? 'Chạm để nói' : 'Giữ để nói', PHONE ? 'chạm lần nữa để gửi' : 'tiếng Việt', ''); updateDisabled(); return; }
     if (S.activeAudio) { try { S.activeAudio.pause(); } catch (e) {} S.activeAudio = null; }
     try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
     api('abort', { body: { dev: DEV || undefined } }).catch(function () {});
@@ -490,6 +517,7 @@
     try { if (S.phoneStream) S.phoneStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
     try { if (S.activeAudio) S.activeAudio.pause(); } catch (e) {}
     try { if (!PHONE) fetch(window.rwvRel ? window.rwvRel(withDev('/xz/voice?act=cancel')) : withDev('/xz/voice?act=cancel'), { method: 'POST', keepalive: true }).catch(function () {}); } catch (e) {}
+    try { if (S.live && S.live.active) fetch(window.rwvRel ? window.rwvRel('/xz/handsfree') : '/xz/handsfree', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'stop', dev: DEV || undefined }), keepalive: true }).catch(function () {}); } catch (e) {}
   });
 
   refreshState(false);

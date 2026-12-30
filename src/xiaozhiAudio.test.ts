@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 import { describe, expect, it } from 'vitest';
-import { buildOggOpusFile, normalizeWavSizes, parseOggOpusPackets, validateWav, wavHasSpeech, wavRms, wavToPcm } from './xiaozhiAudio.js';
+import { buildOggOpusFile, normalizeWavSizes, parseOggOpusPackets, pcmToWav, validateWav, wavHasSpeech, wavRms, wavToPcm } from './xiaozhiAudio.js';
 
 function wavPcm16(samples = 1600, rate = 16000): Buffer {
   const data = Buffer.alloc(samples * 2);
@@ -38,6 +38,9 @@ describe('xiaozhiAudio', () => {
     expect(wavRms(w)).toBeGreaterThan(1000);
     const sil = Buffer.alloc(44 + 3200); sil.write('RIFF',0,'ascii'); sil.write('WAVE',8,'ascii'); sil.write('fmt ',12,'ascii'); sil.writeUInt32LE(16,16); sil.writeUInt16LE(1,20); sil.writeUInt16LE(1,22); sil.writeUInt32LE(16000,24); sil.writeUInt16LE(16,34); sil.write('data',36,'ascii');
     expect(wavRms(sil)).toBe(0);
+    const wrapped = pcmToWav(wavToPcm(w), 16000, 1, 16);
+    expect(validateWav(wrapped).ok).toBe(true);
+    expect(wavHasSpeech(wrapped)).toBe(true);
     expect(wavHasSpeech(w)).toBe(true);
     expect(wavHasSpeech(sil)).toBe(false);
     // nhieu nen phong ~1300 RMS khong duoc coi la tieng noi
