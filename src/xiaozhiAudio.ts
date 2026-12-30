@@ -269,3 +269,81 @@ export async function decodeOpusToWav(packets: Buffer[], sampleRate = XZ_TTS_RAT
   const wav = await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-ar', '16000', '-ac', '1', '-f', 'wav', 'pipe:1'], ogg, { timeoutMs: 30_000 });
   return normalizeWavSizes(wav);
 }
+
+
+// ── Streaming decoder Opus 24k → PCM 16k (phat TTS cloud ngay khi packet den) ────────────────────────────────────────
+
+export class OpusStreamDecoder {
+  private p: ReturnType<typeof spawn> | null = null;
+  private seq = 0;
+  private granule = 0;
+  private serial = Math.floor(Math.random() * 0x7fffffff) || 1;
+  private closed = false;
+  private closePromise: Promise<void>;
+  private resolveClose!: () => void;
+  private err = '';
+  constructor(private sampleRate: number, private onPcm: (pcm: Buffer) => void, private frameMs = XZ_OPUS_FRAME_MS) {
+    this.closePromise = new Promise((res) => { this.resolveClose = res; });
+    try {
+      const p = spawn(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-ar', '16000', '-ac', '1', '-f', 's16le', 'pipe:1'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      this.p = p;
+      p.stdout.on('data', (d: Buffer) => { if (!this.closed && d.length) this.onPcm(d); });
+      p.stderr.on('data', (d: Buffer) => { this.err = (this.err + d.toString('utf8')).slice(-500); });
+      p.stdout.on('error', () => { /* */ });
+      p.stdin.on('error', () => { /* ffmpeg da thoat */ });
+      p.on('error', (e) => { console.warn('[xiaozhi] ffmpeg stream loi:', e.message); this.closed = true; this.resolveClose(); });
+      p.on('close', () => { this.closed = true; this.resolveClose(); });
+      this.writePage(this.headPacket(), 0, 0x02);
+      this.writePage(this.tagsPacket(), 0, 0);
+    } catch (e) {
+      console.warn('[xiaozhi] khong tao duoc ffmpeg stream:', (e as Error).message);
+      this.closed = true; this.resolveClose();
+    }
+  }
+  private headPacket(): Buffer {
+    const head = Buffer.alloc(19);
+    head.write('OpusHead', 0, 'ascii'); head[8] = 1; head[9] = 1;
+    head.writeUInt16LE(312, 10); head.writeUInt32LE(this.sampleRate, 12); head.writeInt16LE(0, 16); head[18] = 0;
+    return head;
+  }
+  private tagsPacket(): Buffer {
+    const vendor = Buffer.from('dashboardos-xiaozhi');
+    const tags = Buffer.alloc(8 + 4 + vendor.length + 4);
+    tags.write('OpusTags', 0, 'ascii'); tags.writeUInt32LE(vendor.length, 8); vendor.copy(tags, 12); tags.writeUInt32LE(0, 12 + vendor.length);
+    return tags;
+  }
+  private writePage(pkt: Buffer, granule: number, htype: number): void {
+    const p = this.p;
+    if (!p || !p.stdin || this.closed || !p.stdin.writable) return;
+    const lacing: number[] = []; let n = pkt.length;
+    while (n >= 255) { lacing.push(255); n -= 255; }
+    lacing.push(n);
+    if (lacing.length > 255) return;
+    const head = Buffer.alloc(27 + lacing.length);
+    head.write('OggS', 0, 'ascii'); head[4] = 0; head[5] = htype;
+    head.writeUInt32LE(granule >>> 0, 6); head.writeUInt32LE(Math.floor(granule / 0x100000000) >>> 0, 10);
+    head.writeUInt32LE(this.serial, 14); head.writeUInt32LE(this.seq++, 18);
+    head[26] = lacing.length; for (let i = 0; i < lacing.length; i++) head[27 + i] = lacing[i];
+    const pg = Buffer.concat([head, pkt]);
+    pg.writeUInt32LE(oggCrc(pg), 22);
+    try { p.stdin.write(pg); } catch { /* ffmpeg da dong */ }
+  }
+  push(pkt: Buffer): void {
+    if (this.closed || !pkt?.length) return;
+    this.granule += Math.max(1, Math.round(this.sampleRate * this.frameMs / 1000));
+    this.writePage(pkt, this.granule, 0);
+  }
+  end(): Promise<void> {
+    if (this.p && !this.closed) { try { this.p.stdin?.end(); } catch { /* */ } }
+    const t = setTimeout(() => { try { this.p?.kill('SIGKILL'); } catch { /* */ } this.resolveClose(); }, 3000);
+    t.unref?.();
+    return this.closePromise.finally(() => clearTimeout(t));
+  }
+  cancel(): void {
+    if (this.closed) return;
+    this.closed = true;
+    try { this.p?.stdin?.end(); } catch { /* */ }
+    try { this.p?.kill('SIGKILL'); } catch { /* */ }
+    this.resolveClose();
+  }
+}

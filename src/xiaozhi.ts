@@ -18,8 +18,8 @@ import crypto from 'node:crypto';
 import WebSocket from 'ws';
 import { camFetch } from './camProxy.js';
 import { isIngress, isLanIp, isLocalBrowser, isLoopback, peerIp } from './requestOrigin.js';
-import { decodeOpusToWav, pcmToWav, transcodeToOpusFrames, validateWav, wavHasSpeech, wavToPcm } from './xiaozhiAudio.js';
-import { playPanelCloudPcm, playPanelAudio, speakPanelFallback, stopPanelAudio, stopPanelCloudPcm } from './xiaozhiSpeech.js';
+import { decodeOpusToWav, OpusStreamDecoder, pcmToWav, transcodeToOpusFrames, validateWav, wavHasSpeech, wavToPcm } from './xiaozhiAudio.js';
+import { playPanelCloudPcm, playPanelAudio, speakPanelFallback, startPanelCloudPcm, stopPanelAudio, stopPanelCloudPcm, type PanelPcmStream } from './xiaozhiSpeech.js';
 import { endCall, isInCall, onMicListener, startCall } from './callBridge.js';
 
 export const XZ_OTA_DEFAULT = 'https://api.tenclass.net/xiaozhi/ota/';
@@ -152,12 +152,17 @@ function loadConfig(): XiaozhiConfig {
 
 // ── Cloud WS client ───────────────────────────────────────────────────────────────────────────────────────────────
 
+export interface AudioStreamHooks {
+  onTtsStart?: (sampleRate: number) => void;
+  onTtsPacket?: (pkt: Buffer) => void;
+  onTtsEnd?: () => void;
+}
 interface WsTurn {
   resolve: (v: { userText: string; reply: string; ttsPackets: Buffer[]; ttsSampleRate: number; latencyMs: number }) => void;
   reject: (e: Error) => void;
   timer: NodeJS.Timeout;
   userText: string; sentences: string[]; ttsPackets: Buffer[]; ttsSampleRate: number;
-  startedAt: number; bytes: number;
+  startedAt: number; bytes: number; hooks?: AudioStreamHooks; ttsStarted: boolean;
 }
 
 export class XiaozhiCloudClient {
@@ -205,8 +210,14 @@ export class XiaozhiCloudClient {
     if (!t) return;
     if (m.type === 'stt' && typeof m.text === 'string') t.userText = cleanText(m.text);
     else if (m.type === 'tts' && m.state === 'sentence_start' && typeof m.text === 'string') t.sentences.push(cleanText(m.text));
-    else if (m.type === 'tts' && m.state === 'start' && Number.isFinite(Number(m.sample_rate))) t.ttsSampleRate = Number(m.sample_rate) || 24000;
-    else if (m.type === 'tts' && m.state === 'stop') this.finishTurn();
+    else if (m.type === 'tts' && m.state === 'start' && Number.isFinite(Number(m.sample_rate))) {
+      t.ttsSampleRate = Number(m.sample_rate) || 24000;
+      if (!t.ttsStarted) { t.ttsStarted = true; try { t.hooks?.onTtsStart?.(t.ttsSampleRate); } catch { /* */ } }
+    }
+    else if (m.type === 'tts' && m.state === 'stop') {
+      try { t.hooks?.onTtsEnd?.(); } catch { /* */ }
+      this.finishTurn();
+    }
     else if ((m.type === 'alert' && m.status === 'ERROR') || m.type === 'error') {
       this.failTurn(new Error(cleanText(m.message || 'Xiaozhi cloud báo lỗi') || 'Xiaozhi cloud báo lỗi'));
     }
@@ -258,6 +269,7 @@ export class XiaozhiCloudClient {
             const b = Buffer.from(data as Buffer);
             t.bytes += b.length;
             if (t.bytes <= 6 * 1024 * 1024) t.ttsPackets.push(b);
+            try { t.hooks?.onTtsPacket?.(b); } catch { /* */ }
           }
           return;
         }
@@ -297,7 +309,7 @@ export class XiaozhiCloudClient {
     })().finally(() => { this.connecting = null; });
     return this.connecting;
   }
-  async sendAudio(packets: Buffer[]): Promise<{ userText: string; reply: string; ttsPackets: Buffer[]; ttsSampleRate: number; latencyMs: number }> {
+  async sendAudio(packets: Buffer[], hooks?: AudioStreamHooks): Promise<{ userText: string; reply: string; ttsPackets: Buffer[]; ttsSampleRate: number; latencyMs: number }> {
     if (this.turn) throw Object.assign(new Error('Đang xử lý lượt trước'), { status: 409 });
     await this.ensureConnected();
     this.clearIdle();
@@ -305,7 +317,8 @@ export class XiaozhiCloudClient {
     return new Promise((resolve, reject) => {
       const t: WsTurn = {
         resolve, reject, userText: '', sentences: [], ttsPackets: [], ttsSampleRate: 24000,
-        startedAt: Date.now(), bytes: 0, timer: setTimeout(() => this.failTurn(new Error('Xiaozhi cloud trả lời quá thời gian')), 45_000),
+        startedAt: Date.now(), bytes: 0, hooks, ttsStarted: false,
+        timer: setTimeout(() => this.failTurn(new Error('Xiaozhi cloud trả lời quá thời gian')), 45_000),
       };
       this.turn = t;
       this.send({ session_id: this.sessionId, type: 'listen', state: 'start', mode: 'manual' });
@@ -461,22 +474,51 @@ export class XiaozhiService {
     try {
       if (!this.cfg.wsToken) throw Object.assign(new Error('Chưa kích hoạt Trợ lý Xiaozhi.'), { status: 400 });
       const frames = await transcodeToOpusFrames(input);
-      const out = await this.client.sendAudio(frames.packets);
+      const wantStream = source === 'p4' && !!dev && this.cfg.settings.autoRead && this.cfg.settings.playback === 'cloud';
+      let pcmStream: PanelPcmStream | null = null;
+      let decoder: OpusStreamDecoder | null = null;
+      let streamErr = false;
+      let firstAudioMs: number | undefined;
+      const hooks = wantStream ? {
+        onTtsStart: (sr: number) => {
+          try {
+            pcmStream = startPanelCloudPcm(dev!, () => { if (firstAudioMs === undefined) firstAudioMs = Date.now() - tStart; });
+            const st = pcmStream;
+            decoder = new OpusStreamDecoder(sr || 24000, (pcm) => { st.push(pcm); });
+          } catch (e) { streamErr = true; console.warn('[xiaozhi] stream TTS loi:', (e as Error).message); }
+        },
+        onTtsPacket: (pkt: Buffer) => {
+          try { decoder?.push(pkt); } catch { streamErr = true; }
+        },
+        onTtsEnd: () => {
+          const d = decoder, ps = pcmStream;
+          if (!d) { ps?.end(); return; }
+          void d.end().then(() => ps?.end()).catch(() => ps?.end());
+        },
+      } : undefined;
+      let out;
+      try { out = await this.client.sendAudio(frames.packets, hooks); }
+      catch (e) { try { (decoder as OpusStreamDecoder | null)?.cancel(); } catch { /* */ } if (wantStream) stopPanelCloudPcm(dev!); throw e; }
       const userText = cleanText(out.userText) || '(không nhận ra lời nói)';
       const reply = cleanText(out.reply) || 'Xiaozhi đã trả lời nhưng không có văn bản.';
       let audioUrl: string | undefined; let wavReply: Buffer | undefined;
-      if (out.ttsPackets.length) {
+      const streamedOk = wantStream && !!pcmStream && !streamErr;
+      if (!streamedOk && out.ttsPackets.length) {
         try { wavReply = await decodeOpusToWav(out.ttsPackets, out.ttsSampleRate || 24000); audioUrl = this.storeAudio(wavReply); }
         catch (e) { console.warn('[xiaozhi] decode TTS lỗi:', (e as Error).message); }
       }
       const convId = crypto.randomBytes(6).toString('hex');
-      const latencyMs = Date.now() - tStart;
+      const latencyMs = (streamedOk && firstAudioMs !== undefined) ? firstAudioMs : Date.now() - tStart;
       this.convs.push({ id: convId, ts: Date.now(), user: userText, reply, latencyMs });
       this.convs = this.convs.slice(-100); this.saveConvs();
       opts?.onTurn?.({ userText, reply, ...(audioUrl ? { audioUrl } : {}) });
       let spoken: 'cloud' | 'piper' | null = null;
       if (source === 'p4' && dev && this.cfg.settings.autoRead) {
-        if (this.cfg.settings.playback === 'cloud' && wavReply) {
+        const ps = pcmStream as PanelPcmStream | null;
+        if (this.cfg.settings.playback === 'cloud' && streamedOk && ps) {
+          spoken = 'cloud';
+          if (opts?.awaitPlayback) await ps.done;
+        } else if (this.cfg.settings.playback === 'cloud' && wavReply) {
           const pcm = wavToPcm(wavReply);
           if (pcm.length) {
             const playP = playPanelCloudPcm(dev, pcm).catch(() => false);
@@ -558,7 +600,7 @@ export class XiaozhiService {
         if (voiced) { l.speechFrames++; l.silenceMs = 0; l.lastVoiceAt = Date.now(); }
         else l.silenceMs += 20;
         const durMs = Math.round(l.utter.length * 20);
-        if ((l.silenceMs >= 900 && l.speechFrames >= 5) || durMs >= 15_000) this.finalizeUtterance(l);
+        if ((l.silenceMs >= 700 && l.speechFrames >= 5) || durMs >= 15_000) this.finalizeUtterance(l);
       }
     }
   }

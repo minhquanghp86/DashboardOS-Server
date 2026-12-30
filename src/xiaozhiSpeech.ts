@@ -52,34 +52,87 @@ export async function speakPanelFallback(deviceId: string, text: string): Promis
 }
 
 
-// ── Phat PCM cloud TTS qua loa P4 (duong da duoc chung minh boi cuoc goi / web audio) ─────────────────────────────
-// Khong dung media_player.play_media URL (ESPHome speaker 2026.12 bi ket state "playing" voi file WAV/FLAC).
-// PCM: 16 kHz mono s16le (da decode tu Opus 24k cloud). Gui 640 B moi 20 ms qua sendToSpeaker; holdVoice chan tieng Chrome.
-const pcmPlay = new Map<string, { aborted: boolean }>();
-export function isPanelCloudPlaying(dev: string): boolean { return pcmPlay.has(dev); }
+// ── Phat PCM cloud TTS qua loa P4 (streaming) ─────────────────────────────────────────────────────────────────────
+// Khong dung media_player.play_media URL (ESPHome speaker 2026.12 bi ket state "playing" voi WAV/FLAC).
+// PCM: 16 kHz mono s16le; gui 640 B/20 ms qua sendToSpeaker, holdVoice chan tieng Chrome. Nhan PCM theo chunk tu
+// ffmpeg stream (OpusStreamDecoder) de bat dau phat ngay khi cloud gui TTS, khong cho het cau.
+const FRAME_BYTES = 640; // 20 ms mono 16 kHz 16-bit
+const PREBUFFER_BYTES = 1920; // 60 ms
+
+export class PanelPcmStream {
+  private q = Buffer.alloc(0);
+  private timer: NodeJS.Timeout | null = null;
+  private started = false;
+  private ending = false;
+  stopped = false;
+  private logged = false;
+  done: Promise<void>;
+  private resolveDone!: () => void;
+  constructor(private dev: string, private onFirst?: () => void) {
+    this.done = new Promise((res) => { this.resolveDone = res; });
+    holdVoice(dev);
+  }
+  push(pcm: Buffer): void {
+    if (this.stopped || !pcm?.length) return;
+    this.q = this.q.length ? Buffer.concat([this.q, pcm]) : Buffer.from(pcm);
+    this.ensureTimer();
+  }
+  end(): void { if (!this.stopped) { this.ending = true; this.ensureTimer(); } }
+  private ensureTimer(): void { if (!this.timer && !this.stopped) this.timer = setInterval(() => this.tick(), 20); }
+  private tick(): void {
+    if (this.stopped) return;
+    if (!this.started) {
+      if (!this.ending && this.q.length < PREBUFFER_BYTES) return;
+      this.started = true;
+    }
+    if (this.q.length >= FRAME_BYTES) {
+      const f = this.q.subarray(0, FRAME_BYTES);
+      this.q = this.q.subarray(FRAME_BYTES);
+      if (!this.logged) { this.logged = true; console.log(`[xiaozhi] pcm stream phat ${this.dev}`); try { this.onFirst?.(); } catch { /* */ } }
+      sendToSpeaker(this.dev, f, { agc: false, eq: false, gainDb: 0 });
+      return;
+    }
+    if (this.ending) {
+      if (this.q.length >= 2) {
+        const rem = this.q.length & 1 ? this.q.subarray(0, this.q.length - 1) : this.q;
+        sendToSpeaker(this.dev, rem, { agc: false, eq: false, gainDb: 0 });
+      }
+      this.q = Buffer.alloc(0);
+      this.finish();
+    }
+  }
+  stop(): void { this.finish(); }
+  private finish(): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    this.q = Buffer.alloc(0);
+    try { framePacer.reset(this.dev); } catch { /* */ }
+    if (panelPcm.get(this.dev) === this) panelPcm.delete(this.dev);
+    releaseVoice(this.dev);
+    this.resolveDone();
+  }
+}
+
+const panelPcm = new Map<string, PanelPcmStream>();
+export function isPanelCloudPlaying(dev: string): boolean { return panelPcm.has(dev); }
 export function stopPanelCloudPcm(dev: string): void {
-  const s = pcmPlay.get(dev);
-  if (s) s.aborted = true;
+  const s = panelPcm.get(dev);
+  if (s) { s.stop(); panelPcm.delete(dev); }
   try { framePacer.reset(dev); } catch { /* */ }
 }
-/** Phat PCM cloud TTS ra loa P4 theo nhip 20 ms/khung; tra ve khi xong hoac bi dung. Khong throw. */
+/** Tao stream phat PCM cloud moi cho P4 (goi stopPanelCloudPcm truoc neu can). */
+export function startPanelCloudPcm(dev: string, onFirst?: () => void): PanelPcmStream {
+  stopPanelCloudPcm(dev);
+  const st = new PanelPcmStream(dev, onFirst);
+  panelPcm.set(dev, st);
+  return st;
+}
+/** Phat tron bo PCM da decode (fallback / duong cu); tra khi phat xong hoac bi dung. */
 export async function playPanelCloudPcm(dev: string, pcm: Buffer): Promise<boolean> {
   if (!dev || !pcm || pcm.length < 2) return false;
-  stopPanelCloudPcm(dev);
-  const state = { aborted: false };
-  pcmPlay.set(dev, state);
-  holdVoice(dev);
-  try {
-    const FRAME = 640; // 20 ms mono 16 kHz 16-bit
-    for (let off = 0; off + 1 < pcm.length; off += FRAME) {
-      if (state.aborted || pcmPlay.get(dev) !== state) break;
-      sendToSpeaker(dev, pcm.subarray(off, Math.min(pcm.length, off + FRAME)), { agc: false, eq: false, gainDb: 0 });
-      await new Promise<void>((ok) => setTimeout(ok, 20));
-    }
-    await new Promise<void>((ok) => setTimeout(ok, 60));
-  } finally {
-    if (pcmPlay.get(dev) === state) pcmPlay.delete(dev);
-    releaseVoice(dev);
-  }
-  return !state.aborted;
+  const st = startPanelCloudPcm(dev);
+  st.push(pcm); st.end();
+  await st.done;
+  return !st.stopped;
 }
