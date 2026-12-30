@@ -2242,7 +2242,7 @@ function resolveAppSpec(dev: DeviceSession, key: string): { kind: string; label:
   // nho kenh xem cuoi rieng tung man hinh.
   // (09/10/2026) + Camera / Thu vien / Quan ly file: nha nhieu P4 — trang gui ?rwvdev de dung camera CUA man nay (camProxy).
   // (14/10/2026) + Media: the nho CUA man nay, bai dang nghe nho theo man, an loa cua chinh man trong "Phát trên".
-  if (key === 'chat' || key === 'alarm' || key === 'iptv' || key === 'camera' || key === 'gallery' || key === 'files' || key === 'media' || key === 'call' || key === 'doorlog') {
+  if (key === 'chat' || key === 'alarm' || key === 'iptv' || key === 'camera' || key === 'gallery' || key === 'files' || key === 'media' || key === 'call' || key === 'doorlog' || key === 'xiaozhi') {
     // (24/10/2026) Camera: truyen goc xoay xuong trang de xoay noi dung video cho dung chieu
     // (khung anh da duoc server xoay; video la luong ngang co dinh nen phai bu -rot trong trang).
     const q = app.url.includes('?') ? '&' : '?';

@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Copyright (c) 2026 minhquanghp86
+// Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+import { describe, expect, it } from 'vitest';
+import { buildOggOpusFile, normalizeWavSizes, parseOggOpusPackets, validateWav, wavRms, wavToPcm } from './xiaozhiAudio.js';
+
+function wavPcm16(samples = 1600, rate = 16000): Buffer {
+  const data = Buffer.alloc(samples * 2);
+  for (let i = 0; i < samples; i++) data.writeInt16LE(Math.round(8000 * Math.sin(i / 10)), i * 2);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0, 'ascii'); h.writeUInt32LE(36 + data.length, 4); h.write('WAVE', 8, 'ascii');
+  h.write('fmt ', 12, 'ascii'); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.write('data', 36, 'ascii'); h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+
+describe('xiaozhiAudio', () => {
+  it('validateWav doc dung WAV PCM 16k mono', () => {
+    const w = validateWav(wavPcm16(16000));
+    expect(w.ok).toBe(true);
+    expect(w.sampleRate).toBe(16000);
+    expect(w.channels).toBe(1);
+    expect(w.bits).toBe(16);
+    expect(w.durationSec).toBeCloseTo(1, 2);
+  });
+  it('validateWav tu choi du lieu khong phai WAV / qua ngan', () => {
+    expect(validateWav(Buffer.from('not a wav')).ok).toBe(false);
+    const bad = wavPcm16(100); bad.writeUInt16LE(3, 20); // float format
+    expect(validateWav(bad).ok).toBe(false);
+    expect(validateWav(Buffer.alloc(0)).ok).toBe(false);
+  });
+  it('wavToPcm/wavRms doc PCM va phat hien im lang', () => {
+    const w = wavPcm16(1600, 16000);
+    expect(wavToPcm(w).length).toBe(3200);
+    expect(wavRms(w)).toBeGreaterThan(1000);
+    const sil = Buffer.alloc(44 + 3200); sil.write('RIFF',0,'ascii'); sil.write('WAVE',8,'ascii'); sil.write('fmt ',12,'ascii'); sil.writeUInt32LE(16,16); sil.writeUInt16LE(1,20); sil.writeUInt16LE(1,22); sil.writeUInt32LE(16000,24); sil.writeUInt16LE(16,34); sil.write('data',36,'ascii');
+    expect(wavRms(sil)).toBe(0);
+  });
+  it('normalizeWavSizes sua kich thuoc data 0xFFFFFFFF tu ffmpeg pipe', () => {
+    const w = wavPcm16(1000);
+    w.writeUInt32LE(0xffffffff, 4); w.writeUInt32LE(0xffffffff, 40);
+    const n = normalizeWavSizes(w);
+    expect(n.readUInt32LE(4)).toBe(n.length - 8);
+    expect(n.readUInt32LE(40)).toBe(n.length - 44);
+    expect(validateWav(n).ok).toBe(true);
+  });
+  it('buildOggOpusFile + parseOggOpusPackets roundtrip cac packet Opus', () => {
+    const pkts = Array.from({ length: 23 }, (_, i) => Buffer.alloc(100 + i * 7, i + 1));
+    const ogg = buildOggOpusFile(pkts, { sampleRate: 24000, frameDurationMs: 60 });
+    expect(ogg.toString('ascii', 0, 4)).toBe('OggS');
+    const out = parseOggOpusPackets(ogg);
+    expect(out).toHaveLength(pkts.length);
+    for (let i = 0; i < pkts.length; i++) expect(out[i].equals(pkts[i])).toBe(true);
+  });
+  it('buildOggOpusFile tu choi rong; parse tu choi du lieu hong', () => {
+    expect(() => buildOggOpusFile([])).toThrow();
+    expect(() => parseOggOpusPackets(Buffer.from('OggS broken'))).toThrow();
+  });
+});

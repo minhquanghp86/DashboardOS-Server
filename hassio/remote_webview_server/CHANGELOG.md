@@ -1,3 +1,12 @@
+## V2.9.353 (30/12/2026) — Trợ lý Xiaozhi official cloud (audio Opus end-to-end)
+
+- **App mới `Trợ lý Xiaozhi`** (`public/xiaozhi.html`, launcher id `xiaozhi`, giữ nguyên app `Trợ lý` ESPHome native — **giữ cả 2, không ẩn**; chỉ hiện trên màn có voice `?va=1`). Mở app P4 có `?dev=`, điện thoại mở `https://<ip-HA>:18443/xiaozhi.html`.
+- **Cloud official `xiaozhi.me`** (`src/xiaozhi.ts`): OTA `https://api.tenclass.net/xiaozhi/ota/` + kích hoạt mã 6 số; WebSocket `wss://api.tenclass.net/xiaozhi/v1/` (Bearer token, Protocol-Version 1, MCP initialize/tools/list), kích hoạt lưu `/data/rwv-xiaozhi/config.json` (600), không trả token ra client; lịch sử hội thoại `conversations.json` (600).
+- **Audio Opus** (`src/xiaozhiAudio.ts`): P4 `/api/cam/mic/rec` WAV 16k hoặc điện thoại MediaRecorder webm → ffmpeg Opus 16 kHz mono 60 ms → gửi binary WS `listen start manual`/`stop`; nhận `stt`, `tts sentence_start`, binary TTS Opus 24k; decode WAV (cache TTL 5 phút `/xz/audio/<random>`). GĐ0 xác nhận official cloud **từ chối text dài** (`listen detect`), nên bỏ hướng text/HA STT.
+- **Phát trên P4** (`src/xiaozhiSpeech.ts`): audio TTS cloud decode PCM 16k → `sendToSpeaker()` hiện có (stream 20 ms/khung qua WS, holdVoice chặn tiếng Chrome) hoặc fallback Piper `speakOnPanel`; nút Dừng đọc (`abort` cloud + dừng PCM/loa). Điện thoại phát `<audio>` từ `/xz/audio/...`, fallback `speechSynthesis`.
+- **API `/xz/*`**: `state`, `activation`, `voice` (P4 PTT), `webchat` (điện thoại), `audio/<id>`, `abort`, `settings` (autoRead/playback cloud|piper), `clear`; guard local/ingress/LAN cùng origin; phát hiện ghi âm im lặng; giới hạn 60s/3MB.
+- **Kiểm**: GĐ0 spike + P4 thật (`start`/`stop` qua mic, cloud STT/TTS tiếng Việt, PCM `[audiosrc] speaker=192`), phone webm/WAV `/xz/webchat`; typecheck/build PASS; **80 file / 807 unit test PASS**. Backup trước triển khai tại `dashboardos/backups/2026-12-30-pre-xiaozhi/`.
+
 ## V2.9.352 (25/12/2026) — ẩn slot trùng HA 2026.12, gọn mục Trợ lý giọng nói
 
 - **Ẩn mục gây rối** (`src/settingsModel.ts`): ẩn `select...assistant_2` ("Trợ lý thứ hai"), `select...wake_word` ("Từ khoá trợ lý chính"), `select...wake_word_2` ("Từ khoá trợ lý thứ hai") khỏi màn Cài đặt P4; chỉ giữ **Từ đánh thức** (select firmware thực sự điều khiển model), **Trợ lý chính** (chọn pipeline Gemini/Groq), **Phát hiện nói xong**, **Khử vọng** và **Ngưỡng đánh thức** dùng chung.

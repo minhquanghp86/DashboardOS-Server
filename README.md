@@ -31,7 +31,7 @@ chuông cửa, báo thức, tin nhắn, IPTV.
 
 ### Ứng dụng có sẵn
 Camera (xem, chụp, quay lưu thẻ SD), Frigate, IPTV, YouTube, YouTube TV, nhạc, radio, tin tức, lịch, thời tiết,
-ảnh, ghi chú, tệp, gọi video giữa các màn, chuông cửa, **báo thức**, tin nhắn nội bộ.
+ảnh, ghi chú, tệp, gọi video giữa các màn, chuông cửa, **báo thức**, tin nhắn nội bộ, **Trợ lý Xiaozhi (official cloud — audio Opus, không cần server local)**.
 
 ![Lịch](images/calendar.png) ![Radio](images/radio.png) ![IPTV](images/iptv.png)
 

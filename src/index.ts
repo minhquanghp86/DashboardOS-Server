@@ -18,6 +18,8 @@ import { camFetch, handleCamLive, handleCamProxy, noteCameraHost, setLiveStallHo
 import { handleGo2rtcHttp, handleGo2rtcUpgrade } from './go2rtcProxy.js';
 import { handleFileManager, setFileManagerHooks } from './fileManager.js';
 import { handleChatApi, requestOpenConv, setChatHooks, unreadForScreen } from './chat.js';
+// (30/12/2026) GĐ1 Xiaozhi cloud — app Trợ lý Xiaozhi (audio Opus end-to-end, khong server local).
+import { handleXiaozhiApi } from './xiaozhi.js';
 import { castUrlToDevices, chatChanged, connectedScreens, isMediaPlaying, isUserViewing, setChatUnreadProvider, setNoticeArgHook, syncSoundToDevice } from './deviceManager.js';
 import { handleAlarmApi } from './alarms.js';
 import { handlePushApi, initPush } from './push.js';
@@ -260,7 +262,7 @@ setLiveStallHook(async (dev: string) => {
 const STATIC_PAGES = ['no-url.html', 'cam.html', 'camera.html', 'weather.html', 'cams.html', 'calendar.html', 'radio.html', 'timer.html', 'lunar.js',
   'launcher-config.html', 'os-home.html', 'ui.css', 'ui.js', 'settings.html', 'rooms.html', 'todo.html', 'remote.html', 'photos.html', 'today.html', 'board.html', 'doorbell.html',
   // (01/10/2026) Thu vien / Tep (the SD cua P4), Tin nhan noi bo, bieu tuong dung chung.
-  'files.html', 'chat.html', 'icons.js', 'alarm.html',
+  'files.html', 'chat.html', 'icons.js', 'alarm.html', 'xiaozhi.html',
   // (27/10/2026) Trang Dieu khien bao thuc tu Dashboard (chon man -> trinh Bao thuc cua man do).
   'alarm-ctl.html',
   // (07/10/2026) IPTV (src/iptv.ts). (08/10/2026) Su kien camera Frigate (src/frigate.ts).
@@ -498,6 +500,8 @@ function handleRequest(req: IncomingMessage, res: ServerResponse): void {
   // (09/10/2026) Lich iCal (Google...) cho widget / trang Hom nay — src/calendarSource.ts.
   if (handleCalendarApi(req, res, routeUrl)) return;
   if (handleChatApi(req, res, routeUrl)) return;
+  // (30/12/2026) Xiaozhi cloud audio bridge: /xz/* (voice, activation, audio TTL, ...).
+  if (handleXiaozhiApi(req, res, routeUrl)) return;
   if (handleAlarmApi(req, res, routeUrl, () => connectedScreens().map((s) => ({
     id: s.id, name: screenNameOf(s.id) || `Màn hình ${s.w}×${s.h}`, spk: s.spk })))) return;
 

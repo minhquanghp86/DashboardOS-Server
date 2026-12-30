@@ -27,5 +27,16 @@ describe("buildLauncherApps (25/09/2026: menu chia nhom)", () => {
     expect(a?.color).toBe("#6366f1");
     expect(buildLauncherApps("http://192.168.1.2:8123/dashboard-mobile/0", false, true, false).some(x => x.id === "assistant")).toBe(false);
   });
+  it('(30/12/2026) GĐ1: Them app Tro ly Xiaozhi (web, chi man co voice), giu ca Tro ly native', () => {
+    const p4 = buildLauncherApps("http://192.168.1.2:8123/dashboard-mobile/3", true, true, true);
+    const native = p4.find(x => x.id === "assistant");
+    const xz = p4.find(x => x.id === "xiaozhi");
+    expect(native?.label).toBe("Trợ lý");
+    expect(xz?.label).toBe("Trợ lý Xiaozhi");
+    expect(xz?.kind).toBe("xiaozhi");
+    expect(xz?.url).toMatch(/\/xiaozhi\.html$/);
+    expect(p4.filter(x => ["assistant", "xiaozhi"].includes(x.id))).toHaveLength(2);
+    expect(buildLauncherApps("http://192.168.1.2:8123/dashboard-mobile/0", false, true, false).some(x => x.id === "xiaozhi")).toBe(false);
+  });
 
 });

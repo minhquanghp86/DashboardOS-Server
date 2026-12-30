@@ -753,6 +753,16 @@ chậm hơn một chút.
 - **`LOW_MEM_MB`** (mặc định `600`): máy chủ còn ít hơn chừng này MB RAM khả dụng thì chỉ giữ **1** ứng dụng nền và
   đóng ứng dụng nền sau **2 phút** (2.9.87, trước là 3). RAM/swap máy chủ xem ở `/metrics` (mục `host`).
 
+## Trợ lý Xiaozhi (official cloud — audio Opus)
+
+Từ **2.9.353**, menu ứng dụng P4 có thêm **Trợ lý Xiaozhi** (`/xiaozhi.html`, `?dev=<id>`) bên cạnh **Trợ lý** ESPHome native (giữ cả hai, không ẩn). Ứng dụng nói tiếng Việt qua official cloud `xiaozhi.me` bằng **audio Opus end-to-end**; không cần LXC/server local, không dùng HA STT/Piper cho Xiaozhi (chỉ fallback Piper khi chọn giọng dự phòng).
+
+- **Kích hoạt:** lần đầu mở app hiện mã 6 số → vào `xiaozhi.me` → **+ Thêm thiết bị** → nhập mã → chọn agent cấu hình **Tiếng Việt + giọng Việt**. Token lưu `/data/rwv-xiaozhi/config.json` (600); không hiển thị ra client/log.
+- **P4:** giữ nút mic (dùng `/api/cam/mic/rec` WAV 16 kHz) → server encode Opus 16k mono 60 ms → WebSocket official cloud → hiển thị STT/câu trả lời + phát TTS cloud qua loa P4 (`sendToSpeaker` PCM 16 kHz); nút vuông **Dừng đọc** gửi `abort` + dừng loa. Có thể chọn giọng **Piper local** trong Cài đặt (biểu tượng bánh răng) nếu muốn.
+- **Điện thoại:** mở `https://<ip-HA>:18443/xiaozhi.html` (HTTPS để dùng micro), chạm mic để bắt đầu, chạm lần nữa để gửi; phát audio trả lời từ `/xz/audio/<id>` (TTL 5 phút), fallback `speechSynthesis`.
+- **Lưu trữ:** hội thoại `/data/rwv-xiaozhi/conversations.json` (600); nút **Xoá lịch sử** trong Cài đặt. Không lưu token trong repo/docs.
+- **Lưu ý:** official cloud **không có text chat** (`listen detect` dài bị từ chối), nên app chỉ trò chuyện bằng giọng nói; điều khiển thiết bị HA vẫn dùng Trợ lý ESPHome native (MCP Xiaozhi là tùy chọn sau). Xem chi tiết triển khai GĐ0–GĐ5 trong `projects/xiaozhi-local/docs/` (local).
+
 ## Giới hạn đã biết
 
 - Truyền YouTube dùng DIAL: chỉ app YouTube/YouTube Music. Nếu HA hoặc addon khác đã giữ UDP 1900 không chia sẻ,
