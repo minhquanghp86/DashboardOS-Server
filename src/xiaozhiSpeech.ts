@@ -11,6 +11,7 @@ import { findDeviceByMac, macFromDeviceId } from './settingsModel.js';
 import { speakOnPanel } from './todayData.js';
 import { holdVoice, releaseVoice } from './audioOut.js';
 import { framePacer, sendRawPcmToPanel, sendToSpeaker } from './callBridge.js';
+import { TtsPcmProcessor } from './xiaozhiTtsPcm.js';
 
 /** Tim media_player cua man hinh ESPHome theo deviceId "esp32-<mac>" (giong speakOnPanel). */
 export async function panelMediaPlayer(deviceId: string): Promise<string | null> {
@@ -57,16 +58,21 @@ export async function speakPanelFallback(deviceId: string, text: string): Promis
 // sendToSpeaker (co AGC/EQ/half-duplex + FramePacer maxQueueFrames=5 -> rop/giat khi stream). Gui raw stereo frame
 // qua sendRawPcmToPanel voi nhip 20 ms tu canh: doi 256 ms prebuffer de chong underrun, khong bao gio bo khung.
 const FRAME_BYTES = 640; // 20 ms mono 16 kHz 16-bit
-const PREBUFFER_BYTES = 8192; // ~256 ms
+const SILENCE_FRAME = Buffer.alloc(640);
+const PREBUFFER_BYTES = 3840; // ~120 ms (du 6 khung 20 ms; giam do tre so voi 256 ms, da mo phong khong underrun)
 
 export class PanelPcmStream {
   private q = Buffer.alloc(0);
+  private proc = new TtsPcmProcessor();
   private timer: NodeJS.Timeout | null = null;
   private started = false;
   private ending = false;
   private logged = false;
   private nextAt = 0;
   private underruns = 0;
+  private fillFrames = 0;
+  private gaps80 = 0;
+  private lastSentAt = 0;
   private aborted = false;
   stopped = false;
   done: Promise<void>;
@@ -77,11 +83,22 @@ export class PanelPcmStream {
   }
   push(pcm: Buffer): void {
     if (this.stopped || this.aborted || !pcm?.length) return;
+    const out = this.proc.push(pcm);
+    if (!out.length) return;
+    this.enqueue(out);
+  }
+  private enqueue(pcm: Buffer): void {
     this.q = this.q.length ? Buffer.concat([this.q, pcm]) : Buffer.from(pcm);
     if (!this.started) { if (this.ending || this.q.length >= PREBUFFER_BYTES) this.startLoop(); }
     else if (!this.timer) { this.schedule(Math.max(0, this.nextAt - Date.now())); }
   }
-  end(): void { if (!this.stopped) { this.ending = true; if (!this.started) this.startLoop(); } }
+  end(): void {
+    if (this.stopped) return;
+    const tail = this.proc.end();
+    if (tail.length) this.enqueue(tail);
+    this.ending = true;
+    if (!this.started) this.startLoop();
+  }
   private startLoop(): void {
     if (this.stopped || this.started || !this.q.length && !this.ending) return;
     this.started = true;
@@ -94,29 +111,41 @@ export class PanelPcmStream {
   }
   private tick(): void {
     if (this.stopped || this.aborted) return;
-    if (this.q.length < FRAME_BYTES) {
-      if (this.ending) { this.flushTail(); this.finish(); return; }
-      // chua du 20 ms: doi packet tiep theo; khong day trang thai (tranh tinh nhip sai)
-      this.underruns++;
-      this.nextAt = Date.now();
-      return;
+    const nowStart = Date.now();
+    if (this.lastSentAt && nowStart - this.lastSentAt > 80) this.gaps80++;
+    // Gui 1 khung; neu event loop bi tre (video/Chrome) thi bu them toi da 10 khung (200 ms) ngay de khoi hut bo dem P4.
+    const MAX_CATCHUP = 10;
+    for (let burst = 0; burst <= MAX_CATCHUP; burst++) {
+      if (this.stopped || this.aborted) return;
+      if (this.q.length < FRAME_BYTES) {
+        if (this.ending) { this.flushTail(); this.finish(); return; }
+        // Chua co PCM moi (cloud nghi / mang tre): gui khung im lang 20 ms giu nhip, P4 khong hut bo dem/restart.
+        this.fillFrames++;
+        if (!sendRawPcmToPanel(this.dev, SILENCE_FRAME)) {
+          this.nextAt = Date.now() + 20;
+          this.schedule(20);
+          return;
+        }
+      } else {
+        const f = this.q.subarray(0, FRAME_BYTES);
+        this.q = this.q.subarray(FRAME_BYTES);
+        if (!sendRawPcmToPanel(this.dev, f)) {
+          this.q = this.q.length ? Buffer.concat([f, this.q]) : Buffer.from(f);
+          this.nextAt = Date.now() + 20;
+          this.schedule(20);
+          return;
+        }
+        if (!this.logged) { this.logged = true; console.log(`[xiaozhi] pcm stream phat ${this.dev}`); try { this.onFirst?.(); } catch { /* */ } }
+      }
+      const now = Date.now();
+      this.lastSentAt = now;
+      this.nextAt += 20;
+      if (this.nextAt > now) { this.schedule(this.nextAt - now); return; }
     }
-    const f = this.q.subarray(0, FRAME_BYTES);
-    this.q = this.q.subarray(FRAME_BYTES);
-    const ok = sendRawPcmToPanel(this.dev, f);
-    if (!ok) {
-      // socket nghen/dong: tra khung lai dau hang doi, thu lai sau 20 ms (khong lam mat tieng)
-      this.q = this.q.length ? Buffer.concat([f, this.q]) : Buffer.from(f);
-      this.nextAt = Date.now() + 20;
-      this.schedule(20);
-      return;
-    }
-    if (!this.logged) { this.logged = true; console.log(`[xiaozhi] pcm stream phat ${this.dev}`); try { this.onFirst?.(); } catch { /* */ } }
-    this.nextAt += 20;
+    // Van tre qua nhieu (burst cap): bat lai nhip tu hien tai, khong don vo han.
     const now = Date.now();
-    if (this.nextAt < now - 80) this.nextAt = now; // tre qua xa: khong bam bu (tranh burst lam tran ring buffer loa)
-    const wait = Math.max(0, this.nextAt - Date.now());
-    this.schedule(wait);
+    if (this.nextAt < now - 200) this.nextAt = now;
+    this.schedule(Math.max(0, this.nextAt - now));
   }
   private flushTail(): void {
     if (this.q.length < 2) { this.q = Buffer.alloc(0); return; }
@@ -134,7 +163,7 @@ export class PanelPcmStream {
     try { framePacer.reset(this.dev); } catch { /* */ }
     if (panelPcm.get(this.dev) === this) panelPcm.delete(this.dev);
     releaseVoice(this.dev);
-    if (this.logged) console.log(`[xiaozhi] pcm stream xong ${this.dev} (underrun=${this.underruns})`);
+    if (this.logged) console.log(`[xiaozhi] pcm stream xong ${this.dev} (underrun=${this.underruns} fill=${this.fillFrames} stall80=${this.gaps80})`);
     this.resolveDone();
   }
 }

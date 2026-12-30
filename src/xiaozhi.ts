@@ -18,7 +18,8 @@ import crypto from 'node:crypto';
 import WebSocket from 'ws';
 import { camFetch } from './camProxy.js';
 import { isIngress, isLanIp, isLocalBrowser, isLoopback, peerIp } from './requestOrigin.js';
-import { decodeOpusToWav, OpusStreamDecoder, pcmToWav, transcodeToOpusFrames, validateWav, wavHasSpeech, wavToPcm } from './xiaozhiAudio.js';
+import { decodeOpusToWav, OpusStreamDecoder, PcmOpusEncoder, pcmToWav, transcodeToOpusFrames, validateWav, wavHasSpeech, wavToPcm } from './xiaozhiAudio.js';
+import { MicPcmNormalizer } from './xiaozhiTtsPcm.js';
 import { playPanelCloudPcm, playPanelAudio, speakPanelFallback, startPanelCloudPcm, stopPanelAudio, stopPanelCloudPcm, type PanelPcmStream } from './xiaozhiSpeech.js';
 import { endCall, isInCall, onMicListener, startCall } from './callBridge.js';
 
@@ -54,9 +55,10 @@ export interface XiaozhiLiveView { active: boolean; status: 'listening' | 'think
 interface HandsfreeSession {
   dev: string; unsub: () => void; timer: NodeJS.Timeout;
   preRoll: Buffer[]; utter: Buffer[]; speechFrames: number; silenceMs: number;
-  noiseDrms: number; voicedRun: number;
+  noiseDrms: number; noiseRms: number; voicedRun: number; calibFrames: number;
   speaking: boolean; busy: boolean; lastVoiceAt: number; startedAt: number;
   status: 'listening' | 'thinking' | 'replying'; user?: string; reply?: string;
+  encoder: PcmOpusEncoder | null; normalizer: MicPcmNormalizer | null; opusPackets: Buffer[];
 }
 
 function dataDir(): string { return fs.existsSync('/data') ? '/data' : path.join(process.cwd(), 'data'); }
@@ -459,7 +461,7 @@ export class XiaozhiService {
     if (this.audio.size > 30) { const oldest = [...this.audio.keys()].slice(0, this.audio.size - 30); for (const k of oldest) this.audio.delete(k); }
     return `/xz/audio/${id}`;
   }
-  async processAudio(input: Buffer, source: 'p4' | 'phone', dev?: string, opts?: { awaitPlayback?: boolean; onTurn?: (t: { userText: string; reply: string; audioUrl?: string }) => void }): Promise<XiaozhiProcessResult> {
+  async processAudio(input: Buffer, source: 'p4' | 'phone', dev?: string, opts?: { awaitPlayback?: boolean; preEncodedPackets?: Buffer[]; onTurn?: (t: { userText: string; reply: string; audioUrl?: string }) => void }): Promise<XiaozhiProcessResult> {
     if (this.busy) throw Object.assign(new Error('Đang xử lý lượt trước, thử lại sau ít giây.'), { status: 409 });
     if (!input || !input.length) throw Object.assign(new Error('Thiếu âm thanh.'), { status: 400 });
     if (input.length > MAX_AUDIO_BYTES) throw Object.assign(new Error('Âm thanh quá lớn.'), { status: 413 });
@@ -474,7 +476,9 @@ export class XiaozhiService {
     const tStart = Date.now();
     try {
       if (!this.cfg.wsToken) throw Object.assign(new Error('Chưa kích hoạt Trợ lý Xiaozhi.'), { status: 400 });
-      const frames = await transcodeToOpusFrames(input);
+      const frames = opts?.preEncodedPackets?.length
+        ? { packets: opts.preEncodedPackets, sampleRate: 16000, frameDurationMs: 60 }
+        : await transcodeToOpusFrames(input);
       const wantStream = source === 'p4' && !!dev && this.cfg.settings.autoRead && this.cfg.settings.playback === 'cloud';
       let pcmStream: PanelPcmStream | null = null;
       let decoder: OpusStreamDecoder | null = null;
@@ -556,8 +560,9 @@ export class XiaozhiService {
     if (!startCall(dev)) return false;
     const l: HandsfreeSession = {
       dev, unsub: () => {}, timer: setInterval(() => {}, 1000), preRoll: [], utter: [],
-      speechFrames: 0, silenceMs: 0, noiseDrms: 0, voicedRun: 0, speaking: false, busy: false,
-      lastVoiceAt: Date.now(), startedAt: Date.now(), status: 'listening',
+      speechFrames: 0, silenceMs: 0, noiseDrms: 0, noiseRms: 0, voicedRun: 0, calibFrames: 0,
+      speaking: false, busy: false, lastVoiceAt: Date.now(), startedAt: Date.now(), status: 'listening',
+      encoder: null, normalizer: null, opusPackets: [],
     };
     clearInterval(l.timer);
     l.timer = setInterval(() => {
@@ -573,11 +578,25 @@ export class XiaozhiService {
     const l = this.live; if (!l) return;
     this.live = null;
     clearInterval(l.timer);
+    try { l.encoder?.close(); } catch { /* */ }
+    l.encoder = null; l.normalizer = null; l.opusPackets = [];
     try { l.unsub(); } catch { /* */ }
     stopPanelCloudPcm(l.dev);
     this.client.abort();
     endCall(l.dev);
     console.log(`[xiaozhi] ${l.dev}: handsfree ket thuc (${reason})`);
+  }
+  private resetEncoding(l: HandsfreeSession): void {
+    try { l.encoder?.close(); } catch { /* */ }
+    l.encoder = null; l.normalizer = null; l.opusPackets = [];
+  }
+  /** Chuan hoa + encode realtime 1 khung mic 20 ms de san sang khi het cau (khong cho ffmpeg luc finalize). */
+  private encodeMicFrame(l: HandsfreeSession, frame: Buffer): void {
+    if (!l.encoder || !l.normalizer) return;
+    const norm = l.normalizer.process(frame);
+    if (!norm.length) return;
+    const pk = l.encoder.push(norm);
+    if (pk.length) l.opusPackets.push(...pk);
   }
   private onHandsfreePcm(l: HandsfreeSession, pcm: Buffer): void {
     if (this.live !== l || l.busy) return;
@@ -586,28 +605,48 @@ export class XiaozhiService {
     for (let off = 0; off + 2 <= pcm.length; off += 640) {
       const frame = pcm.subarray(off, Math.min(pcm.length, off + 640));
       if (frame.length < 2) continue;
-      // Drms (dao ham) tach giong noi khoi nhieu phong tot hon RMS: P4 yen drms ~703 (max 790), speech ~3000+.
-      let dsum = 0, prev = frame.readInt16LE(0), n = 1;
-      for (let i = 2; i + 1 < frame.length; i += 2) { const v = frame.readInt16LE(i); const d = v - prev; dsum += d * d; prev = v; n++; }
+      // Drms (dao ham) + RMS de tach tieng noi khoi nhieu phong; nguong theo NEN NHIEU cua phong (khong phu thuoc gain mic).
+      let sum = 0, dsum = 0, prev = frame.readInt16LE(0), n = 1;
+      for (let i = 2; i + 1 < frame.length; i += 2) {
+        const v = frame.readInt16LE(i); sum += v * v; const d = v - prev; dsum += d * d; prev = v; n++;
+      }
+      const rms = n > 1 ? Math.sqrt(sum / (n - 1)) : 0;
       const drms = n > 1 ? Math.sqrt(dsum / (n - 1)) : 0;
-      const thr = Math.max(820, l.noiseDrms * 1.12);
-      const voiced = l.speaking ? drms >= thr * 0.68 : drms >= thr;
+      // 80 ms dau (4 khung) chi hoc nen phong (call mic vua bat sau 350 ms cho wake word) -> khong bat nham nhieu.
+      if (l.calibFrames < 4) {
+        l.calibFrames++;
+        l.noiseDrms = l.noiseDrms ? l.noiseDrms * 0.9 + drms * 0.1 : drms;
+        l.noiseRms = l.noiseRms ? l.noiseRms * 0.9 + rms * 0.1 : rms;
+        l.preRoll.push(frame); if (l.preRoll.length > 15) l.preRoll.shift();
+        continue;
+      }
+      const thr = Math.max(250, l.noiseDrms * 1.10);
+      const voiced = l.speaking ? drms >= thr * 0.70 : drms >= thr;
       if (!l.speaking) {
-        if (!voiced) { l.voicedRun = 0; l.noiseDrms = l.noiseDrms ? l.noiseDrms * 0.97 + drms * 0.03 : drms; }
+        if (!voiced) {
+          l.voicedRun = 0;
+          l.noiseDrms = l.noiseDrms ? l.noiseDrms * 0.97 + drms * 0.03 : drms;
+          l.noiseRms = l.noiseRms ? l.noiseRms * 0.97 + rms * 0.03 : rms;
+        }
         l.preRoll.push(frame); if (l.preRoll.length > 15) l.preRoll.shift();
         if (voiced) {
           l.voicedRun++;
           if (l.voicedRun >= 2) { // 2 khung 20ms lien tiep la bat dau (nhay, khong bat nhieu phong)
             l.speaking = true; l.utter = l.preRoll.slice(); l.preRoll = []; l.voicedRun = 0;
             l.speechFrames = 2; l.silenceMs = 0; l.lastVoiceAt = Date.now();
+            l.normalizer = new MicPcmNormalizer({ noiseRms: l.noiseRms });
+            l.encoder = new PcmOpusEncoder({ sampleRate: 16000, frameMs: 60, bitrate: 24_000 });
+            l.opusPackets = [];
+            try { for (const f of l.utter) this.encodeMicFrame(l, f); } catch { this.resetEncoding(l); }
           }
         }
       } else {
         l.utter.push(frame);
+        try { this.encodeMicFrame(l, frame); } catch { this.resetEncoding(l); }
         if (voiced) { l.speechFrames++; l.silenceMs = 0; l.lastVoiceAt = Date.now(); }
         else l.silenceMs += 20;
         const durMs = Math.round(l.utter.length * 20);
-        if ((l.silenceMs >= 400 && l.speechFrames >= 4) || durMs >= 15_000) this.finalizeUtterance(l);
+        if ((l.silenceMs >= 280 && l.speechFrames >= 4) || durMs >= 15_000) this.finalizeUtterance(l);
       }
     }
   }
@@ -615,11 +654,18 @@ export class XiaozhiService {
     if (this.live !== l || l.busy) return;
     const raw = Buffer.concat(l.utter);
     l.utter = []; l.preRoll = []; l.speaking = false; l.silenceMs = 0; l.speechFrames = 0; l.voicedRun = 0;
+    // flush not khung Opus cuoi (pad 0 neu thieu) roi dong encoder
+    let opusPackets: Buffer[] = [];
+    try {
+      if (l.encoder) opusPackets = l.opusPackets.concat(l.encoder.flush());
+    } catch { opusPackets = []; }
+    this.resetEncoding(l);
     if (raw.length < 16000 * 2 * 0.5) return; // < 0.5s
     const wav = pcmToWav(raw, 16000, 1, 16);
     l.busy = true; l.status = 'thinking'; l.user = undefined; l.reply = undefined;
     this.processAudio(wav, 'p4', l.dev, {
       awaitPlayback: true,
+      ...(opusPackets.length ? { preEncodedPackets: opusPackets } : {}),
       onTurn: (t) => { if (this.live === l) { l.status = 'replying'; l.user = t.userText; l.reply = t.reply; } },
     }).then(() => {
       if (this.live !== l) return;

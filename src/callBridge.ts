@@ -279,7 +279,9 @@ export function onMicFrame(dev: string, buf: Buffer): void {
   // (13/12/2026) Nhanh man <-> man (chuong cong) di `raw`: day khong phai chieu "P4 -> dien thoai" nen khong qua
   // voice switch (cat loi noi cua nguoi dung trong nha la vo nghia voi mot cap thiet bi cung phong).
   if (leg.link && leg.link !== dev && !leg.muted && calls.has(leg.link)) sendToSpeaker(leg.link, raw);
-  for (const f of leg.listeners) f(pcm, at);
+  // (30/12/2026) listener noi bo (Xiaozhi handsfree VAD/encode, loop test) nhan mic RAW: khong bi half-duplex cat 20 dB
+  // khi loa dang phat TTS/cuoc goi -> khong lam giam do nhay mic.
+  for (const f of leg.listeners) f(raw, at);
 }
 
 /** (14/10/2026) Noi tieng hai chieu giua hai thiet bi DANG trong cuoc goi (man <-> chuong cong). */

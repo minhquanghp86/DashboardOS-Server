@@ -9,6 +9,7 @@
 // - Ham thuan (parse/build Ogg Opus, validate WAV) tach rieng de test khong can ffmpeg/mang.
 
 import { spawn } from 'node:child_process';
+import OpusScript from 'opusscript';
 
 export const XZ_OPUS_RATE = 16000;
 export const XZ_OPUS_FRAME_MS = 60;
@@ -219,11 +220,7 @@ export function wavRms(buf: Buffer): number {
   return Math.sqrt(sum / n);
 }
 
-/**
- * Phat hien tieng noi trong WAV P4 bang RMS cua dao ham (high-frequency difference) tung khung 20 ms.
- * Do thuc te P4: phong yen RMS ~1305 nhung drms chi ~703 (max 790); giong noi/TTS drms ~3233 (max 18860).
- * Drms tach giong noi tot hon RMS nhieu (nhay voi giong nho / xa ma khong bat nham nhieu phong).
- */
+/** RMS dao ham bac 1 cua mot khung PCM s16le (nang luong tan so cao — tach giong noi khoi rumble/nen phong). */
 export function frameDrms(pcm: Buffer, off: number, len: number): number {
   const n = Math.floor(len / 2);
   if (n < 2) return 0;
@@ -233,13 +230,26 @@ export function frameDrms(pcm: Buffer, off: number, len: number): number {
   }
   return Math.sqrt(sum / (n - 1));
 }
-export function wavHasSpeech(buf: Buffer, threshold = 850, minRun = 2): boolean {
+
+/**
+ * Phat hien tieng noi trong WAV P4 bang drms tung khung 20 ms, so voi NEN NHIEU cua chinh ban ghi (khong phu thuoc
+ * gain mic): lay phan vi 20 cua drms lam noise floor, yeu cau >=2 khung lien tiep >= max(180, floor * minRatio).
+ * Do P4: phong yen drms ~703 (max 790, max/median ~1.12); giong noi/TTS drms ~3233 (max 18860) -> tach manh.
+ * Truoc day nguong tuyet doi 850: khi tang gain mic hoac giong nho/xa de truot; nguong tuong doi on dinh hon.
+ */
+export function wavHasSpeech(buf: Buffer, opts: { minRatio?: number; minDrms?: number; minRun?: number } = {}): boolean {
   const pcm = wavToPcm(buf);
   if (pcm.length < 640) return false;
+  const frames: number[] = [];
+  for (let off = 0; off + 640 <= pcm.length; off += 640) frames.push(frameDrms(pcm, off, 640));
+  if (!frames.length) return false;
+  const sorted = frames.slice().sort((a, b) => a - b);
+  const floor = sorted[Math.floor((sorted.length - 1) * 0.2)] || 0;
+  const thr = Math.max(opts.minDrms ?? 180, floor * (opts.minRatio ?? 1.35));
+  const minRun = Math.max(1, opts.minRun ?? 2);
   let run = 0;
-  for (let off = 0; off + 640 <= pcm.length; off += 640) {
-    if (frameDrms(pcm, off, 640) >= threshold) { run++; if (run >= minRun) return true; }
-    else run = 0;
+  for (const dr of frames) {
+    if (dr >= thr) { run++; if (run >= minRun) return true; } else run = 0;
   }
   return false;
 }
@@ -273,88 +283,122 @@ export function wavToPcm(buf: Buffer): Buffer {
   return Buffer.alloc(0);
 }
 
+/** Decode cac packet Opus (raw, khong can Ogg) → PCM mono s16le o tan so dich (mac dinh 16 kHz). */
+export function decodeOpusPacketsToPcm(packets: Buffer[], outputRate: 8000 | 12000 | 16000 | 24000 | 48000 = 16000): Buffer {
+  if (!packets?.length) throw new Error('Không có audio TTS');
+  let dec: OpusScript | null = null;
+  try {
+    dec = new OpusScript(outputRate, 1, OpusScript.Application.VOIP);
+    const parts: Buffer[] = [];
+    for (const p of packets) {
+      if (!p?.length) continue;
+      try { const pcm = dec.decode(p); if (pcm.length) parts.push(Buffer.from(pcm)); } catch { /* packet hong: bo qua */ }
+    }
+    return Buffer.concat(parts);
+  } finally { try { dec?.delete(); } catch { /* */ } }
+}
+
 /** Cac packet Opus TTS cloud (24 kHz) → WAV 16 kHz mono (header kich thuoc da chuan hoa). */
 export async function decodeOpusToWav(packets: Buffer[], sampleRate = XZ_TTS_RATE, frameDurationMs = XZ_OPUS_FRAME_MS): Promise<Buffer> {
   if (!packets?.length) throw new Error('Không có audio TTS');
+  try {
+    const pcm = decodeOpusPacketsToPcm(packets, 16000);
+    if (pcm.length >= 320) return pcmToWav(pcm, 16000, 1, 16);
+  } catch { /* fallback ffmpeg ben duoi */ }
   const ogg = buildOggOpusFile(packets, { sampleRate, frameDurationMs, channels: 1 });
   const wav = await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-ar', '16000', '-ac', '1', '-f', 'wav', 'pipe:1'], ogg, { timeoutMs: 30_000 });
   return normalizeWavSizes(wav);
 }
 
-
 // ── Streaming decoder Opus 24k → PCM 16k (phat TTS cloud ngay khi packet den) ────────────────────────────────────────
-
+// (30/12/2026) Thay ffmpeg Ogg pipe bang OpusScript (libopus WASM, thuan JS): ffmpeg Ogg demuxer doi ~8 packet (~389 ms)
+// moi chiu xuat PCM dau tien; opusscript decode thang tung packet ngay khi den (do tre ~0 ms, khong spawn process).
 export class OpusStreamDecoder {
-  private p: ReturnType<typeof spawn> | null = null;
-  private seq = 0;
-  private granule = 0;
-  private serial = Math.floor(Math.random() * 0x7fffffff) || 1;
+  private dec: OpusScript | null = null;
   private closed = false;
-  private closePromise: Promise<void>;
-  private resolveClose!: () => void;
-  private err = '';
-  constructor(private sampleRate: number, private onPcm: (pcm: Buffer) => void, private frameMs = XZ_OPUS_FRAME_MS) {
-    this.closePromise = new Promise((res) => { this.resolveClose = res; });
-    try {
-      const p = spawn(FFMPEG(), ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-ar', '16000', '-ac', '1', '-f', 's16le', 'pipe:1'], { stdio: ['pipe', 'pipe', 'pipe'] });
-      this.p = p;
-      p.stdout.on('data', (d: Buffer) => { if (!this.closed && d.length) this.onPcm(d); });
-      p.stderr.on('data', (d: Buffer) => { this.err = (this.err + d.toString('utf8')).slice(-500); });
-      p.stdout.on('error', () => { /* */ });
-      p.stdin.on('error', () => { /* ffmpeg da thoat */ });
-      p.on('error', (e) => { console.warn('[xiaozhi] ffmpeg stream loi:', e.message); this.closed = true; this.resolveClose(); });
-      p.on('close', () => { this.closed = true; this.resolveClose(); });
-      this.writePage(this.headPacket(), 0, 0x02);
-      this.writePage(this.tagsPacket(), 0, 0);
-    } catch (e) {
-      console.warn('[xiaozhi] khong tao duoc ffmpeg stream:', (e as Error).message);
-      this.closed = true; this.resolveClose();
-    }
-  }
-  private headPacket(): Buffer {
-    const head = Buffer.alloc(19);
-    head.write('OpusHead', 0, 'ascii'); head[8] = 1; head[9] = 1;
-    head.writeUInt16LE(312, 10); head.writeUInt32LE(this.sampleRate, 12); head.writeInt16LE(0, 16); head[18] = 0;
-    return head;
-  }
-  private tagsPacket(): Buffer {
-    const vendor = Buffer.from('dashboardos-xiaozhi');
-    const tags = Buffer.alloc(8 + 4 + vendor.length + 4);
-    tags.write('OpusTags', 0, 'ascii'); tags.writeUInt32LE(vendor.length, 8); vendor.copy(tags, 12); tags.writeUInt32LE(0, 12 + vendor.length);
-    return tags;
-  }
-  private writePage(pkt: Buffer, granule: number, htype: number): void {
-    const p = this.p;
-    if (!p || !p.stdin || this.closed || !p.stdin.writable) return;
-    const lacing: number[] = []; let n = pkt.length;
-    while (n >= 255) { lacing.push(255); n -= 255; }
-    lacing.push(n);
-    if (lacing.length > 255) return;
-    const head = Buffer.alloc(27 + lacing.length);
-    head.write('OggS', 0, 'ascii'); head[4] = 0; head[5] = htype;
-    head.writeUInt32LE(granule >>> 0, 6); head.writeUInt32LE(Math.floor(granule / 0x100000000) >>> 0, 10);
-    head.writeUInt32LE(this.serial, 14); head.writeUInt32LE(this.seq++, 18);
-    head[26] = lacing.length; for (let i = 0; i < lacing.length; i++) head[27 + i] = lacing[i];
-    const pg = Buffer.concat([head, pkt]);
-    pg.writeUInt32LE(oggCrc(pg), 22);
-    try { p.stdin.write(pg); } catch { /* ffmpeg da dong */ }
+  private errors = 0;
+  constructor(sampleRate: number, private onPcm: (pcm: Buffer) => void, private outputRate: 16000 | 24000 | 48000 = 16000) {
+    try { this.dec = new OpusScript(this.outputRate, 1, OpusScript.Application.VOIP); }
+    catch (e) { console.warn('[xiaozhi] khong tao duoc OpusScript decoder:', (e as Error).message); this.closed = true; }
   }
   push(pkt: Buffer): void {
-    if (this.closed || !pkt?.length) return;
-    this.granule += Math.max(1, Math.round(this.sampleRate * this.frameMs / 1000));
-    this.writePage(pkt, this.granule, 0);
+    if (this.closed || !this.dec || !pkt?.length) return;
+    try {
+      const pcm = this.dec.decode(pkt);
+      if (pcm.length) this.onPcm(Buffer.from(pcm));
+    } catch (e) {
+      this.errors++;
+      if (this.errors <= 3) console.warn('[xiaozhi] decode Opus packet loi:', (e as Error).message);
+    }
   }
-  end(): Promise<void> {
-    if (this.p && !this.closed) { try { this.p.stdin?.end(); } catch { /* */ } }
-    const t = setTimeout(() => { try { this.p?.kill('SIGKILL'); } catch { /* */ } this.resolveClose(); }, 3000);
-    t.unref?.();
-    return this.closePromise.finally(() => clearTimeout(t));
-  }
-  cancel(): void {
+  end(): Promise<void> { this.close(); return Promise.resolve(); }
+  cancel(): void { this.close(); }
+  private close(): void {
     if (this.closed) return;
     this.closed = true;
-    try { this.p?.stdin?.end(); } catch { /* */ }
-    try { this.p?.kill('SIGKILL'); } catch { /* */ }
-    this.resolveClose();
+    try { this.dec?.delete(); } catch { /* */ }
+    this.dec = null;
   }
+}
+
+/** Encoder Opus realtime (16 kHz mono 60 ms) bang OpusScript — dung cho mic handsfree va test. */
+export class PcmOpusEncoder {
+  private enc: OpusScript | null = null;
+  private pending: Buffer = Buffer.alloc(0);
+  private readonly samplesPerFrame: number;
+  private readonly frameBytes: number;
+  private readonly sampleRate: 16000;
+  private closed = false;
+  constructor(opts: { sampleRate?: 16000; frameMs?: number; bitrate?: number } = {}) {
+    this.sampleRate = opts.sampleRate ?? 16000;
+    const frameMs = opts.frameMs ?? XZ_OPUS_FRAME_MS;
+    this.samplesPerFrame = Math.round(this.sampleRate * frameMs / 1000);
+    this.frameBytes = this.samplesPerFrame * 2;
+    try {
+      this.enc = new OpusScript(this.sampleRate, 1, OpusScript.Application.VOIP);
+      this.enc.setBitrate(opts.bitrate ?? 24_000);
+    } catch (e) { console.warn('[xiaozhi] khong tao duoc OpusScript encoder:', (e as Error).message); this.closed = true; }
+  }
+  push(pcm: Buffer): Buffer[] {
+    if (this.closed || !this.enc || !pcm?.length) return [];
+    this.pending = this.pending.length ? Buffer.concat([this.pending, pcm]) : Buffer.from(pcm);
+    const out: Buffer[] = [];
+    while (this.pending.length >= this.frameBytes) {
+      const frame = this.pending.subarray(0, this.frameBytes);
+      this.pending = this.pending.subarray(this.frameBytes);
+      const pkt = this.encodeFrame(frame);
+      if (pkt) out.push(pkt);
+    }
+    return out;
+  }
+  /** Day not khung cuoi (pad 0) neu con du lieu. */
+  flush(): Buffer[] {
+    if (this.closed || !this.enc || !this.pending.length) { this.pending = Buffer.alloc(0); return []; }
+    const rest = this.pending; this.pending = Buffer.alloc(0);
+    const frame = Buffer.alloc(this.frameBytes);
+    rest.copy(frame, 0, 0, Math.min(rest.length, this.frameBytes));
+    const pkt = this.encodeFrame(frame);
+    return pkt ? [pkt] : [];
+  }
+  private encodeFrame(frame: Buffer): Buffer | null {
+    try { return Buffer.from(this.enc!.encode(frame, this.samplesPerFrame)); }
+    catch (e) { console.warn('[xiaozhi] encode Opus loi:', (e as Error).message); return null; }
+  }
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    try { this.enc?.delete(); } catch { /* */ }
+    this.enc = null;
+    this.pending = Buffer.alloc(0);
+  }
+}
+
+/** Encode PCM 16 kHz mono → Opus 16k/60ms packets (sync, khong spawn ffmpeg). */
+export function pcmToOpusFrames16k(pcm: Buffer, bitrate = 24_000): OpusFrames {
+  if (!pcm?.length) return { packets: [], sampleRate: XZ_OPUS_RATE, frameDurationMs: XZ_OPUS_FRAME_MS };
+  const enc = new PcmOpusEncoder({ bitrate });
+  try {
+    const packets = [...enc.push(pcm), ...enc.flush()];
+    return { packets, sampleRate: XZ_OPUS_RATE, frameDurationMs: XZ_OPUS_FRAME_MS };
+  } finally { enc.close(); }
 }
