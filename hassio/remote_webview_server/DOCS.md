@@ -762,6 +762,7 @@ Từ **2.9.353**, menu ứng dụng P4 có thêm **Trợ lý Xiaozhi** (`/xiaozh
 - **Điện thoại:** mở `https://<ip-HA>:18443/xiaozhi.html` (HTTPS để dùng micro), chạm mic để bắt đầu, chạm lần nữa để gửi; phát audio trả lời từ `/xz/audio/<id>` (TTL 5 phút), fallback `speechSynthesis`.
 - **Lưu trữ:** hội thoại `/data/rwv-xiaozhi/conversations.json` (600); nút **Xoá lịch sử** trong Cài đặt. Không lưu token trong repo/docs.
 - **GĐ5 Mức B — `Alo Bống`:** firmware `fw-2026-12-30` bật đồng thời `Ê cu` + `Alo Bống` (chọn `Từ đánh thức = Ê cu + Alo Bống`); `Ê cu` → Trợ lý ESPHome native, `Alo Bống` → mở app Xiaozhi + hội thoại không nút (server dùng call mic stream P4, VAD, TTS cloud, tự nghe tiếp; im lặng 12s hoặc nút vuông kết thúc). Không cần giữ nút. Thử giọng thật; nếu `Alo Bống` khó nhận hạ ngưỡng 0.85–0.90.
+- **Độ trễ:** từ 2.9.356 TTS cloud được decode **streaming** và phát ngay khi packet về (P4 nghe sau ~2,5–5s tùy câu); nút **Hội thoại** trên app bật/tắt handsfree trực tiếp (không cần nói `Alo Bống`). Giao diện mới có hiệu ứng orb khi nghe/xử lý/trả lời.
 - **Lưu ý:** official cloud **không có text chat** (`listen detect` dài bị từ chối), nên app chỉ trò chuyện bằng giọng nói; điều khiển thiết bị HA vẫn dùng Trợ lý ESPHome native (MCP Xiaozhi là tùy chọn sau). Xem chi tiết triển khai GĐ0–GĐ5 trong `projects/xiaozhi-local/docs/` (local).
 
 ## Giới hạn đã biết
