@@ -6,7 +6,7 @@
 // Derived from strange-v/RemoteWebViewServer. THIS FILE HAS BEEN MODIFIED.
 
 import { WebSocket } from "ws";
-import { buildFrameStatsPacket, buildFramePackets, buildCurrentURLPacket, buildSetDisplayURLPacket, buildAudioFramePacket, buildDeviceControlPacket, ControlField, FLAG_HALF_SCALE } from "./protocol.js";
+import { buildFrameStatsPacket, buildFramePackets, buildCurrentURLPacket, buildSetDisplayURLPacket, buildAudioFramePacket, buildVoiceFramePacket, buildDeviceControlPacket, ControlField, FLAG_HALF_SCALE } from "./protocol.js";
 import type { FrameOut } from "./frameProcessor.js";
 import { metrics } from "./metrics.js";
 import { kernelTxQueue } from "./kernelQueue.js";
@@ -55,6 +55,11 @@ export class DeviceBroadcaster {
   // (22/10/2026) Dem goi am thanh da gui theo tung thiet bi — de /metrics do duoc
   // "goi am thanh" cung nhu "u dong khung" (backlogBytes) khi kiem tra suc khoe.
   private _audioPackets = new Map<string, number>();
+  // (30/12/2026) Uu tien am thanh thoai (Xiaozhi): khi man dang trong phien thoai/TTS, giam manh video frame de
+  // socket WS khong ton dong hang tram KB (video frame lon xep truoc audio -> tre/giat/mat am).
+  // level 0 = binh thuong, 1 = dang hoi thoai/nghe (~7 fps), 2 = dang phat TTS (~3 fps, backlog rat thap).
+  private _voicePriority = new Map<string, number>();
+  private _lastVideoSent = new Map<string, number>();
 
   constructor() {
     const t = setInterval(() => this._checkStalls(), STALL_CHECK_MS);
@@ -116,6 +121,8 @@ export class DeviceBroadcaster {
       this._clients.delete(id);
       this._state.delete(id);
       this._audioPackets.delete(id);
+      this._voicePriority.delete(id);
+      this._lastVideoSent.delete(id);
     }
     console.log(`[broadcaster] Client disconnected from device ${id}, total clients: ${this._clients.get(id)?.size ?? 0}`);
     metrics.setClientCount(id, this._clients.get(id)?.size ?? 0);
@@ -175,9 +182,31 @@ export class DeviceBroadcaster {
     return best;
   }
 
+  /** Dat muc uu tien am thanh cho thiet bi (xem _voicePriority). Khi vao che do thoai, bo hang doi video cu. */
+  public setVoicePriority(id: string, level: number): void {
+    const lv = Math.max(0, Math.min(2, Math.round(level)));
+    if (lv <= 0) this._voicePriority.delete(id);
+    else {
+      this._voicePriority.set(id, lv);
+      const st = this._state.get(id);
+      if (st) st.queue = st.queue.filter((q) => q.frameId < 0);   // giu CurrentURL/control, bo frame hinh dang cho
+    }
+  }
+
+  public getVoicePriority(id: string): number { return this._voicePriority.get(id) ?? 0; }
+
   public sendFrameChunked(id: string, data: FrameOut, frameId: number, maxBytes = 12_000): void {
     const peers = this._clients.get(id);
     if (!peers || peers.size === 0 || data.rects.length === 0) return;
+    const prio = this._voicePriority.get(id) ?? 0;
+    if (prio > 0) {
+      const now = Date.now();
+      const minMs = prio >= 2 ? 300 : 140;
+      const cap = prio >= 2 ? 4096 : 8192;
+      const last = this._lastVideoSent.get(id) ?? 0;
+      if (now - last < minMs || this.backlogBytes(id) > cap) return;
+      this._lastVideoSent.set(id, now);
+    }
 
     const packets = buildFramePackets(data.rects, data.encoding, frameId, data.isFullFrame, maxBytes,
       data.halfScale ? FLAG_HALF_SCALE : 0);
@@ -251,10 +280,10 @@ export class DeviceBroadcaster {
   // (05/12/2026) Tra ve true = da giao it nhat MOT socket, false = khong giao duoc (khong co client / socket dong /
   // bufferedAmount > AUDIO_HIGH_WATER). Bo dem nhip (src/audioPacer.ts) dung gia tri nay de dem `dropped` THAT SU —
   // truoc day khung bi bo o day la "bo im lang", khong ai biet (va do la mot phan cua trieu chung "hut hoi").
-  public sendAudioFrame(id: string, pcm: Buffer): boolean {
+  public sendAudioFrame(id: string, pcm: Buffer, voice = false): boolean {
     const peers = this._clients.get(id);
     if (!peers || peers.size === 0) return false;
-    const pkt = buildAudioFramePacket(pcm);
+    const pkt = voice ? buildVoiceFramePacket(pcm) : buildAudioFramePacket(pcm);
     let any = false;
     for (const ws of peers) {
       if (ws.readyState !== WebSocket.OPEN) continue;

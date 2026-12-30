@@ -79,6 +79,9 @@ export CCR_CALL_RATE8K="$(get_opt call_rate8k "false")"
 # dang noi, cat 12 dB chieu dien thoai -> loa man khi tieng trong phong dang hon. 'false' -> tat (A/B).
 # Kem theo: khi BAT, AGC dung muc nham -14 dBFS / gain toi da +24 dB (thay vi -16 / +12).
 export CCR_CALL_HALFDUPLEX="$(get_opt call_halfduplex "true")"
+# (30/12/2026) VoiceFrame=14 cho Xiaozhi (kenh mixer rieng khong bi announcement ducking; firmware >= fw-2026-12-30-voice).
+# false = gui AudioFrame=7 nhu cu (khi rollback firmware cu).
+export CCR_XZ_VOICE_FRAME="$(get_opt xiaozhi_voice_frame "true")"
 # (27/09/2026) Link album Google Photos chia se cho khung anh (chinh duoc ca o Cai dat tren man hinh).
 export GPHOTOS_ALBUM="$(get_opt gphotos_album "")"
 export USER_DATA_DIR="$(get_opt user_data_dir "/data/pw-data")"

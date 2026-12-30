@@ -10,7 +10,7 @@ import { callService, getRegistry, haReady } from './haSettings.js';
 import { findDeviceByMac, macFromDeviceId } from './settingsModel.js';
 import { speakOnPanel } from './todayData.js';
 import { holdVoice, releaseVoice } from './audioOut.js';
-import { framePacer, sendRawPcmToPanel, sendToSpeaker } from './callBridge.js';
+import { framePacer, sendRawPcmToPanel, sendToSpeaker, setPanelVoicePriority } from './callBridge.js';
 import { TtsPcmProcessor } from './xiaozhiTtsPcm.js';
 
 /** Tim media_player cua man hinh ESPHome theo deviceId "esp32-<mac>" (giong speakOnPanel). */
@@ -72,6 +72,9 @@ export class PanelPcmStream {
   private underruns = 0;
   private fillFrames = 0;
   private gaps80 = 0;
+  private framesSent = 0;
+  private startedAt = 0;
+  private finishedAt = 0;
   private lastSentAt = 0;
   private aborted = false;
   stopped = false;
@@ -80,6 +83,7 @@ export class PanelPcmStream {
   constructor(private dev: string, private onFirst?: () => void) {
     this.done = new Promise((res) => { this.resolveDone = res; });
     holdVoice(dev);
+    setPanelVoicePriority(dev, 2);
   }
   push(pcm: Buffer): void {
     if (this.stopped || this.aborted || !pcm?.length) return;
@@ -102,6 +106,7 @@ export class PanelPcmStream {
   private startLoop(): void {
     if (this.stopped || this.started || !this.q.length && !this.ending) return;
     this.started = true;
+    this.startedAt = Date.now();
     this.nextAt = Date.now();
     this.schedule(0);
   }
@@ -135,6 +140,7 @@ export class PanelPcmStream {
           this.schedule(20);
           return;
         }
+        this.framesSent++;
         if (!this.logged) { this.logged = true; console.log(`[xiaozhi] pcm stream phat ${this.dev}`); try { this.onFirst?.(); } catch { /* */ } }
       }
       const now = Date.now();
@@ -154,14 +160,19 @@ export class PanelPcmStream {
     // gui not phan du (khong day 640 B; sendRawPcmToPanel tu doi stereo theo do dai)
     try { sendRawPcmToPanel(this.dev, tail); } catch { /* */ }
   }
+  stats(): { framesSent: number; fillFrames: number; gaps80: number; underruns: number; startedAt: number; finishedAt: number; done: boolean } {
+    return { framesSent: this.framesSent, fillFrames: this.fillFrames, gaps80: this.gaps80, underruns: this.underruns, startedAt: this.startedAt, finishedAt: this.finishedAt, done: this.stopped };
+  }
   stop(): void { this.aborted = true; this.finish(); }
   private finish(): void {
     if (this.stopped) return;
     this.stopped = true;
+    this.finishedAt = Date.now();
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.q = Buffer.alloc(0);
     try { framePacer.reset(this.dev); } catch { /* */ }
     if (panelPcm.get(this.dev) === this) panelPcm.delete(this.dev);
+    setPanelVoicePriority(this.dev, 0);
     releaseVoice(this.dev);
     if (this.logged) console.log(`[xiaozhi] pcm stream xong ${this.dev} (underrun=${this.underruns} fill=${this.fillFrames} stall80=${this.gaps80})`);
     this.resolveDone();
@@ -189,4 +200,102 @@ export async function playPanelCloudPcm(dev: string, pcm: Buffer): Promise<boole
   st.push(pcm); st.end();
   await st.done;
   return !st.stopped;
+}
+
+/** Stream PCM 16 kHz mono cho dien thoai qua HTTP chunked (cung TtsPcmProcessor + nhip 20 ms + filler nhu P4). */
+export class PhonePcmStream {
+  private q = Buffer.alloc(0);
+  private proc = new TtsPcmProcessor();
+  private timer: NodeJS.Timeout | null = null;
+  private started = false;
+  private ending = false;
+  private logged = false;
+  private nextAt = 0;
+  private fillFrames = 0;
+  private gaps80 = 0;
+  private framesSent = 0;
+  private startedAt = 0;
+  private finishedAt = 0;
+  private lastSentAt = 0;
+  private stopFlag = false;
+  stopped = false;
+  done: Promise<void>;
+  private resolveDone!: () => void;
+  constructor(private write: (frame: Buffer) => boolean, private onFirst?: () => void) {
+    this.done = new Promise((res) => { this.resolveDone = res; });
+  }
+  push(pcm: Buffer): void {
+    if (this.stopped || !pcm?.length) return;
+    const out = this.proc.push(pcm);
+    if (!out.length) return;
+    this.enqueue(out);
+  }
+  private enqueue(pcm: Buffer): void {
+    this.q = this.q.length ? Buffer.concat([this.q, pcm]) : Buffer.from(pcm);
+    if (!this.started) { if (this.ending || this.q.length >= PREBUFFER_BYTES) this.startLoop(); }
+    else if (!this.timer) this.schedule(Math.max(0, this.nextAt - Date.now()));
+  }
+  end(): void {
+    if (this.stopped) return;
+    const tail = this.proc.end();
+    if (tail.length) this.enqueue(tail);
+    this.ending = true;
+    if (!this.started) this.startLoop();
+  }
+  private startLoop(): void {
+    if (this.stopped || this.started || (!this.q.length && !this.ending)) return;
+    this.started = true; this.startedAt = Date.now(); this.nextAt = Date.now();
+    this.schedule(0);
+  }
+  private schedule(ms: number): void {
+    if (this.stopped || this.timer) return;
+    this.timer = setTimeout(() => { this.timer = null; this.tick(); }, Math.max(0, ms));
+  }
+  private tick(): void {
+    if (this.stopped) return;
+    const nowStart = Date.now();
+    if (this.lastSentAt && nowStart - this.lastSentAt > 80) this.gaps80++;
+    for (let burst = 0; burst <= 10; burst++) {
+      if (this.stopped) return;
+      let frame: Buffer;
+      if (this.q.length < FRAME_BYTES) {
+        if (this.ending) { this.flushTail(); this.finish(); return; }
+        this.fillFrames++; frame = SILENCE_FRAME;
+      } else {
+        frame = Buffer.from(this.q.subarray(0, FRAME_BYTES));
+        this.q = this.q.subarray(FRAME_BYTES);
+      }
+      if (!this.write(frame)) {
+        if (this.q.length < FRAME_BYTES && frame !== SILENCE_FRAME) { /* khong requeue frame im lang */ }
+        if (frame !== SILENCE_FRAME) this.q = this.q.length ? Buffer.concat([frame, this.q]) : Buffer.from(frame);
+        this.nextAt = Date.now() + 20; this.schedule(20); return;
+      }
+      if (frame !== SILENCE_FRAME) {
+        this.framesSent++;
+        if (!this.logged) { this.logged = true; try { this.onFirst?.(); } catch { /* */ } }
+      }
+      const now = Date.now(); this.lastSentAt = now; this.nextAt += 20;
+      if (this.nextAt > now) { this.schedule(this.nextAt - now); return; }
+    }
+    const now = Date.now();
+    if (this.nextAt < now - 200) this.nextAt = now;
+    this.schedule(Math.max(0, this.nextAt - now));
+  }
+  private flushTail(): void {
+    if (this.q.length < 2) { this.q = Buffer.alloc(0); return; }
+    const tail = this.q.length & 1 ? this.q.subarray(0, this.q.length - 1) : this.q;
+    this.q = Buffer.alloc(0);
+    try { this.write(tail); } catch { /* */ }
+  }
+  stop(): void { this.finish(); }
+  private finish(): void {
+    if (this.stopped) return;
+    this.stopped = true; this.finishedAt = Date.now();
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    this.q = Buffer.alloc(0);
+    this.resolveDone();
+  }
+  stats() {
+    return { framesSent: this.framesSent, fillFrames: this.fillFrames, gaps80: this.gaps80, underruns: 0, startedAt: this.startedAt, finishedAt: this.finishedAt, done: this.stopped };
+  }
 }

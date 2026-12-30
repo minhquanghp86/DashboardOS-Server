@@ -20,7 +20,7 @@ import { handleFileManager, setFileManagerHooks } from './fileManager.js';
 import { handleChatApi, requestOpenConv, setChatHooks, unreadForScreen } from './chat.js';
 // (30/12/2026) GĐ1 Xiaozhi cloud — app Trợ lý Xiaozhi (audio Opus end-to-end, khong server local).
 import { getXiaozhiService, handleXiaozhiApi } from './xiaozhi.js';
-import { castUrlToDevices, chatChanged, connectedScreens, isMediaPlaying, isUserViewing, setChatUnreadProvider, setNoticeArgHook, setXiaozhiWakeHook, syncSoundToDevice } from './deviceManager.js';
+import { castUrlToDevices, chatChanged, connectedScreens, isMediaPlaying, isUserViewing, setChatUnreadProvider, setNoticeArgHook, setXiaozhiWakeHook, setXiaozhiUrlHook, syncSoundToDevice } from './deviceManager.js';
 import { handleAlarmApi } from './alarms.js';
 import { handlePushApi, initPush } from './push.js';
 import { getRegistry, haFetch, haGetRaw, callService, getSettingsView } from './haSettings.js';
@@ -643,6 +643,7 @@ setChatHooks({
 setNoticeArgHook((device, app, arg) => { if (app === 'chat') requestOpenConv(device, arg); else if (app === 'doorlog') requestOpenLog(device, arg); });
 // (30/12/2026) GĐ5: P4 bao wake 'Alo Bống' -> server mo phien hoi thoai khong nut (call mic + VAD + cloud).
 setXiaozhiWakeHook((deviceId) => { try { const ok = getXiaozhiService().startHandsfree(deviceId); if (!ok) console.warn(`[xiaozhi] ${deviceId}: khong bat duoc handsfree`); } catch (e) { console.warn(`[xiaozhi] ${deviceId}: handsfree loi: ${(e as Error).message}`); } });
+setXiaozhiUrlHook((deviceId, url) => { try { getXiaozhiService().onDeviceUrl(deviceId, url); } catch { /* */ } });
 setChatUnreadProvider(unreadForScreen);
 setFileManagerHooks({ mediaBusy: (device) => isMediaPlaying(device), screenName: (id) => screenNameOf(id) || id });
 // (13/10/2026) The IPTV (trang Dashboard): nut "phat tren man" — o chon man + gui lenh phat kenh (xem src/iptv.ts).

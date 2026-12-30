@@ -1528,6 +1528,9 @@ let chatUnread: ChatUnread = () => ({ total: 0, byConv: {} });
 // (30/12/2026) GĐ5: firmware bao wake "Alo Bống" qua voice_state text 'xz_wake' -> mo app Xiaozhi + bat handsfree.
 let xiaozhiWakeHook: ((deviceId: string) => void) | null = null;
 export function setXiaozhiWakeHook(fn: ((deviceId: string) => void) | null): void { xiaozhiWakeHook = fn; }
+// (30/12/2026) Bao khi URL active cua man doi -> Xiaozhi dong phien handsfree neu roi app xiaozhi.html.
+let xiaozhiUrlHook: ((deviceId: string, url: string) => void) | null = null;
+export function setXiaozhiUrlHook(fn: ((deviceId: string, url: string) => void) | null): void { xiaozhiUrlHook = fn; }
 
 export function setChatUnreadProvider(fn: ChatUnread): void { chatUnread = fn; }
 /** Goi sau moi thay doi cua Tin nhan: don bao tin nhan da doc + cap nhat so dem (man hinh cho, chuong, bieu tuong). */
@@ -3217,6 +3220,7 @@ function handleTabNavigation(dev: DeviceSession, tab: Tab, url: string | undefin
   if (dev.activeTabKey !== tab.key || dev.url === url) return;
   noteActivity(dev, 'trang dieu huong');
   dev.url = url;
+  try { xiaozhiUrlHook?.(dev.deviceId, url); } catch { /* */ }
   broadcaster.sendCurrentURL(dev.deviceId, url);
   metrics.onNavigate(dev.deviceId, url);
   console.log(`[device] ${dev.deviceId}: URL doi thanh ${url} (tab "${tab.key}")`);

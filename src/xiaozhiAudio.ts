@@ -245,13 +245,59 @@ export function wavHasSpeech(buf: Buffer, opts: { minRatio?: number; minDrms?: n
   if (!frames.length) return false;
   const sorted = frames.slice().sort((a, b) => a - b);
   const floor = sorted[Math.floor((sorted.length - 1) * 0.2)] || 0;
-  const thr = Math.max(opts.minDrms ?? 180, floor * (opts.minRatio ?? 1.35));
+  const thr = Math.max(opts.minDrms ?? 260, floor * (opts.minRatio ?? 1.35));
   const minRun = Math.max(1, opts.minRun ?? 2);
   let run = 0;
   for (const dr of frames) {
     if (dr >= thr) { run++; if (run >= minRun) return true; } else run = 0;
   }
   return false;
+}
+
+export interface MicWavDiag {
+  ok: true; durationSec: number; sampleRate: number; rms: number; rmsDb: number; peak: number; peakDb: number; clipSamples: number;
+  drmsMedian: number; drmsP90: number; drmsMax: number; noiseFloor: number; threshold: number; voicedFrames: number; totalFrames: number; hasSpeech: boolean;
+}
+
+/** Phan tich WAV mic cho trang kiem tra micro: RMS/peak/dBFS, clip, drms median/p90/max, noise floor, nguong VAD, ket luan. */
+export function analyzeWav(buf: Buffer): MicWavDiag {
+  const w = validateWav(buf);
+  if (!w.ok || !w.sampleRate) throw new Error(w.error || 'WAV không hợp lệ');
+  const pcm = wavToPcm(buf);
+  const n = Math.floor(pcm.length / 2);
+  const sr = w.sampleRate;
+  let sum = 0, peak = 0, clips = 0;
+  for (let i = 0; i < n; i++) {
+    const v = pcm.readInt16LE(i * 2);
+    sum += v * v; const av = Math.abs(v); if (av > peak) peak = av; if (av >= 32760) clips++;
+  }
+  const rms = n ? Math.sqrt(sum / n) : 0;
+  const frameBytes = Math.round(sr * 0.02) * 2;
+  const drms: number[] = [];
+  for (let off = 0; off + frameBytes <= pcm.length; off += frameBytes) drms.push(frameDrms(pcm, off, frameBytes));
+  const sorted = drms.slice().sort((a, b) => a - b);
+  const q = (p: number) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))] : 0;
+  const floor = q(0.2);
+  const thr = Math.max(260, floor * 1.35);
+  let above = 0, maxRun = 0, run = 0;
+  for (const d of drms) {
+    if (d >= thr) { above++; run++; if (run > maxRun) maxRun = run; } else run = 0;
+  }
+  const db = (x: number) => (x > 0 ? Math.round(20 * Math.log10(x / 32768) * 10) / 10 : -120);
+  return {
+    ok: true, durationSec: Math.round((n / sr) * 100) / 100, sampleRate: sr,
+    rms: Math.round(rms), rmsDb: db(rms), peak, peakDb: db(peak), clipSamples: clips,
+    drmsMedian: Math.round(q(0.5)), drmsP90: Math.round(q(0.9)), drmsMax: Math.round(sorted.length ? sorted[sorted.length - 1] : 0),
+    noiseFloor: Math.round(floor), threshold: Math.round(thr), voicedFrames: above, totalFrames: drms.length,
+    hasSpeech: wavHasSpeech(buf),
+  };
+}
+
+/** Chuyen bat ky audio (webm/opus/wav...) thanh WAV PCM 16 kHz mono (dung cho chan doan mic dien thoai). */
+export async function audioToWav16k(input: Buffer, timeoutMs = 15_000): Promise<Buffer> {
+  if (!input?.length) throw new Error('Thiếu dữ liệu âm thanh');
+  const wav = await runFfmpeg(['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-ar', '16000', '-ac', '1', '-f', 'wav', 'pipe:1'], input, { timeoutMs });
+  return normalizeWavSizes(wav);
 }
 
 /** Boc PCM s16le mono 16 kHz thanh WAV (44-byte header) de dua vao ffmpeg/cloud. */

@@ -378,6 +378,15 @@
         <option value="piper">Piper local</option>
       </select>
     </div>
+    <div class="setrow" style="display:block">
+      <div class="lbl"><b>Kiểm tra micro</b><small>Thu 3 giây để xem mức âm thanh, nền nhiễu và ngưỡng VAD</small></div>
+      <div class="row" style="margin-top:8px"><button class="btn" id="btnMicTest" type="button">Kiểm tra micro (3 giây)</button></div>
+      <pre id="micTestOut" style="white-space:pre-wrap;color:#aeb9d8;font-size:.8em;line-height:1.45;margin:8px 2px 0"></pre>
+    </div>
+    <div class="setrow" style="display:block">
+      <div class="lbl"><b>Chẩn đoán gần đây</b><small>Độ trễ, bộ đệm và lỗi cloud của lượt gần nhất</small></div>
+      <pre id="diagOut" style="white-space:pre-wrap;color:#aeb9d8;font-size:.8em;line-height:1.45;margin:8px 2px 0"></pre>
+    </div>
     <p style="color:#8d99bb;font-size:.84em;line-height:1.5;margin:12px 2px 0">Official cloud hiện trả lời bằng giọng nói (không có text chat). Nếu phát giọng cloud gặp sự cố, chọn Piper local để đọc câu trả lời.</p>
     <div class="row" style="justify-content:space-between">
       <button class="btn danger" id="btnClear" type="button">Xoá lịch sử</button>
@@ -418,7 +427,8 @@
   var S = {
     state: null, recording: false, processing: false, phase: '', startPromise: null, wantStop: false, cancelWant: false,
     recTimer: 0, speakTimer: 0, media: null, recorder: null, chunks: [], phoneRec: false, phoneStream: null, phoneCancel: false,
-    activeAudio: null, speakOn: true, live: null, liveWas: false, convSig: '', pollT: 0
+    activeAudio: null, speakOn: true, live: null, liveWas: false, convSig: '', pollT: 0,
+    es: null, sseOpen: false, liveTurn: null, lastMetric: null, phonePlayer: null, phoneAbort: null, audioCtx: null, micTestBusy: false, prevLiveStatus: ''
   };
   function setPill(txt, cls) { $('pill').className = 'pill' + (cls ? ' ' + cls : ''); $('pillTxt').textContent = txt; }
   function modeOf() {
@@ -495,6 +505,10 @@
       bm.append(av, el('div', 'bubble', t.reply)); turn.append(bm);
       var meta = el('div', 'msg-meta', hm(t.ts) + (t.latencyMs ? ' · ' + (t.latencyMs / 1000).toFixed(1) + 's' : ''));
       turn.append(meta);
+    } else if (t.live) {
+      var bm2 = el('div', 'msg bot'); var av2 = el('div', 'avatar'); av2.append(icon(MIC));
+      var bub = el('div', 'bubble'); var dots = el('span', 'types'); dots.append(el('i'), el('i'), el('i')); bub.append(dots);
+      bm2.append(av2, bub); turn.append(bm2);
     }
     box.append(turn); if (!noScroll) box.scrollTop = box.scrollHeight;
   }
@@ -507,6 +521,64 @@
     bm.append(av, bubble); row.append(bm); box.append(row); box.scrollTop = box.scrollHeight;
   }
   function removePending() { var n = $('pendingTurn'); if (n) n.remove(); }
+  function removeLiveTurnEl() { var n = $('liveTurn'); if (n) n.remove(); }
+  function clearLiveTurn() { removeLiveTurnEl(); S.liveTurn = null; }
+  function renderLiveTurn() {
+    var t = S.liveTurn; if (!t) return;
+    var box = $('hist'); var w = box.querySelector('.welcome'); if (w) w.remove();
+    var row = $('liveTurn'); if (!row) { row = el('div', 'turn'); row.id = 'liveTurn'; box.append(row); }
+    row.replaceChildren();
+    if (t.user) {
+      var um = el('div', 'msg user'); um.append(el('div', 'bubble', t.user)); row.append(um);
+      row.append(el('div', 'msg-meta', hm(t.ts)));
+    }
+    var bm = el('div', 'msg bot'); var av = el('div', 'avatar'); av.append(icon(MIC)); var bub = el('div', 'bubble');
+    if (t.reply) { bub.textContent = t.reply; }
+    else { var dots = el('span', 'types'); dots.append(el('i'), el('i'), el('i')); bub.append(dots); }
+    bm.append(av, bub); row.append(bm);
+    box.scrollTop = box.scrollHeight;
+  }
+  function addServerTurn(t) {
+    if (!t || !t.id) return;
+    var arr = (S.state && S.state.conversations) || [];
+    if (!S.state) S.state = {};
+    S.state.conversations = arr;
+    var exists = arr.some(function (x) { return x.id === t.id; });
+    removeLiveTurnEl(); S.liveTurn = null;
+    if (exists) return;
+    var conv = { id: t.id, ts: t.ts || Date.now(), user: t.user || '', reply: t.reply || '', latencyMs: t.latencyMs || 0 };
+    arr.push(conv); if (arr.length > 100) arr.splice(0, arr.length - 100);
+    S.convSig = JSON.stringify(arr);
+    appendTurn(conv);
+  }
+  function diagText(d) {
+    if (!d || !d.ok) return 'Không phân tích được.';
+    return 'Thời lượng: ' + d.durationSec + ' s · RMS ' + d.rms + ' (' + d.rmsDb + ' dBFS) · đỉnh ' + d.peak + ' (' + d.peakDb + ' dBFS)\n' +
+      'Nền nhiễu drms: ' + d.noiseFloor + ' · ngưỡng VAD: ' + d.threshold + ' · drms med/p90/max: ' + d.drmsMedian + '/' + d.drmsP90 + '/' + d.drmsMax + '\n' +
+      'Khung có tiếng: ' + d.voicedFrames + '/' + d.totalFrames + ' · clip: ' + d.clipSamples + ' mẫu\n' +
+      'Kết luận: ' + (d.hasSpeech ? 'CÓ nghe thấy giọng nói' : 'Không phát hiện giọng nói');
+  }
+  function updateDiagFromMetric() {
+    var el2 = $('diagOut'); if (!el2) return;
+    var m = S.lastMetric; if (!m) { el2.textContent = 'Chưa có dữ liệu lượt nào.'; return; }
+    var out = 'Lượt gần nhất: ' + (m.ok ? 'OK' : 'LỖI') + ' · nguồn ' + m.source + ' · latency ' + (m.latencyMs || 0) + ' ms';
+    if (m.firstAudioMs !== undefined) out += ' · tiếng đầu ' + m.firstAudioMs + ' ms';
+    if (m.cloud) out += '\nCloud: stt ' + (m.cloud.sttMs !== undefined ? m.cloud.sttMs : '?') + ' ms · tts ' + (m.cloud.ttsStartMs !== undefined ? m.cloud.ttsStartMs : '?') + ' ms · packet đầu ' + (m.cloud.firstPacketMs !== undefined ? m.cloud.firstPacketMs : '?') + ' ms';
+    if (m.stream) out += '\nStream: frame ' + m.stream.framesSent + ' · fill ' + m.stream.fillFrames + ' · stall80 ' + m.stream.gaps80 + ' · underrun ' + m.stream.underruns;
+    if (m.error) out += '\nLỗi: ' + m.error;
+    el2.textContent = out;
+  }
+  function loadMetrics() { api('metrics').then(function (r) { var t = r.turns || []; S.lastMetric = t.length ? t[t.length - 1] : null; updateDiagFromMetric(); }).catch(function () {}); }
+  function interruptSpeech() {
+    clearSpeakTimer();
+    try { if (S.activeAudio) { S.activeAudio.pause(); S.activeAudio = null; } } catch (e) {}
+    try { if (S.phoneAbort) { S.phoneAbort.abort(); S.phoneAbort = null; } } catch (e) {}
+    try { if (S.phonePlayer) { S.phonePlayer.stop(); S.phonePlayer = null; } } catch (e) {}
+    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
+    api('abort', { body: { dev: DEV || undefined } }).catch(function () {});
+    if (S.live && S.live.active) { S.live.status = 'listening'; updateVoiceUi(); }
+    else if (S.processing) endProcessing();
+  }
 
   // ── State / activation ────────────────────────────────────────────────────────────────────────────────────────────
   var actTimer = 0;
@@ -526,16 +598,18 @@
     $('actHint').textContent = 'Mã có thể hết hạn sau vài phút. Nếu hết hạn, bấm “Lấy mã mới”.';
     $('actMsg').textContent = ''; startActPoll();
   }
-  function applyState(st) {
+  function applyState(st, fromSse) {
     S.state = st;
     if (st.state === 'ready') {
       stopActPoll(); showScreen('main'); setPill('Đã kết nối', 'ok'); $('btnSet').hidden = false; $('btnStop').hidden = false;
       $('hint').textContent = PHONE ? 'Chạm nút mic để bắt đầu ghi âm, chạm lần nữa để gửi. Cần quyền micro (HTTPS).' : 'Giữ nút mic để nói · thả tay để gửi · Hội thoại để nói tự nhiên không cần giữ nút.';
       S.speakOn = !!(st.settings && st.settings.autoRead);
       S.convSig = JSON.stringify(st.conversations || []);
+      if (!fromSse) clearLiveTurn();
       renderHistory(st.conversations || []);
+      if (fromSse && S.liveTurn) renderLiveTurn();
       S.live = st.live && st.live.active ? st.live : null; S.liveWas = !!(S.live && S.live.active);
-      updateVoiceUi(); startPoll();
+      updateVoiceUi(); startPoll(); startSSE();
       return;
     }
     if (st.state === 'need_activation') { showActivation(st); return; }
@@ -548,13 +622,58 @@
       if (!S.state || S.state.state !== 'ready' || st.state !== 'ready') return;
       S.state.busy = st.busy; S.state.settings = st.settings;
       var sig = JSON.stringify(st.conversations || []);
-      if (sig !== S.convSig) { S.convSig = sig; renderHistory(st.conversations || []); }
+      if (sig !== S.convSig) { S.convSig = sig; renderHistory(st.conversations || []); if (S.liveTurn) renderLiveTurn(); }
       S.live = st.live && st.live.active ? st.live : null;
       if (S.live) S.liveWas = true;
       updateVoiceUi();
     }).catch(function () {});
   }
-  function startPoll() { if (!S.pollT) S.pollT = setInterval(pollState, 1000); }
+  function startPoll() { if (!S.pollT) S.pollT = setInterval(pollState, 5000); }
+  function startSSE() {
+    if (S.es || !window.EventSource || !S.state || S.state.state !== 'ready') return;
+    try {
+      var u = window.rwvRel ? window.rwvRel(withDev('/xz/events')) : withDev('/xz/events');
+      var es = new EventSource(u); S.es = es;
+      es.onopen = function () { S.sseOpen = true; };
+      es.onerror = function () { S.sseOpen = false; };
+      es.addEventListener('snapshot', function (ev) { try { var st = JSON.parse(ev.data); if (st && st.state === 'ready') applyState(st, true); } catch (e) {} });
+      es.addEventListener('status', function (ev) {
+        try {
+          var d = JSON.parse(ev.data);
+          if (S.state) S.state.busy = !!d.busy;
+          var prevS = S.prevLiveStatus;
+          S.live = d.live && d.live.active ? d.live : null;
+          var curS = S.live ? S.live.status : '';
+          if (curS !== prevS) {
+            if (curS === 'thinking') feedbackTurn('think');
+            else if (curS === 'replying') feedbackTurn('speak');
+            else if (!curS && S.liveWas) feedbackTurn('done');
+            S.prevLiveStatus = curS;
+          }
+          updateVoiceUi();
+        } catch (e) {}
+      });
+      es.addEventListener('stt', function (ev) {
+        try {
+          var d = JSON.parse(ev.data); if (!d.text) return;
+          if (!S.liveTurn) S.liveTurn = { ts: Date.now(), user: '', reply: '' };
+          S.liveTurn.user = d.text; renderLiveTurn();
+        } catch (e) {}
+      });
+      es.addEventListener('sentence', function (ev) {
+        try {
+          var d = JSON.parse(ev.data); if (!d.text) return;
+          if (!S.liveTurn) S.liveTurn = { ts: Date.now(), user: '', reply: '' };
+          S.liveTurn.reply = (S.liveTurn.reply ? S.liveTurn.reply + ' ' : '') + d.text;
+          renderLiveTurn();
+        } catch (e) {}
+      });
+      es.addEventListener('turn', function (ev) { try { addServerTurn(JSON.parse(ev.data)); } catch (e) {} });
+      es.addEventListener('clear', function () { if (S.state) S.state.conversations = []; S.convSig = '[]'; clearLiveTurn(); renderHistory([]); });
+      es.addEventListener('error', function (ev) { try { var d = JSON.parse(ev.data); if (d && d.message) toast(d.message, 4000); } catch (e) {} });
+      es.addEventListener('metrics', function (ev) { try { var d = JSON.parse(ev.data); if (d && d.last) { S.lastMetric = d.last; updateDiagFromMetric(); } } catch (e) {} });
+    } catch (e) {}
+  }
   function refreshState(silent) {
     return api('state').then(function (st) {
       if (silent && st.state === 'need_activation') { if (st.activation && st.activation.code) $('actCode').textContent = st.activation.code; return; }
@@ -632,7 +751,8 @@
     api('voice?act=stop', { method: 'POST' }).then(function (r) {
       endProcessing();
       if (r && r.aborted) return;
-      appendTurn({ ts: Date.now(), user: r.userText || '', reply: r.reply || '', latencyMs: r.latencyMs || 0 });
+      if (!S.sseOpen) appendTurn({ ts: Date.now(), user: r.userText || '', reply: r.reply || '', latencyMs: r.latencyMs || 0 });
+      else if (r.convId) addServerTurn({ id: r.convId, ts: Date.now(), user: r.userText || '', reply: r.reply || '', latencyMs: r.latencyMs || 0 });
     }).catch(function (e) {
       endProcessing();
       if (!e || e.code !== 'ABORTED') toast((e && e.message) || 'Xiaozhi cloud lỗi', 4000);
@@ -649,6 +769,8 @@
   function startPhone() {
     if (S.processing || S.phoneRec || S.live || !S.state || S.state.state !== 'ready') return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Trình duyệt không hỗ trợ micro — cần HTTPS.', 4000); return; }
+    ensureAudioCtx(); feedbackTurn('listen');
+    try { api('warmup', { method: 'POST' }).catch(function () {}); } catch (e) {}
     S.processing = true; S.phase = 'thinking'; updateVoiceUi();
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
       S.phoneStream = stream; S.processing = false; S.phase = '';
@@ -674,17 +796,94 @@
   }
   function stopPhone() {
     if (!S.phoneRec || !S.recorder) return;
+    ensureAudioCtx(); haptic(15);
     clearTimeout(S.recTimer); S.phoneRec = false; S.recording = false; beginProcessing();
     try { S.recorder.stop(); } catch (e) {}
   }
-  function uploadPhone(blob) {
-    beginProcessing();
+  function ensureAudioCtx() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { if (!S.audioCtx || S.audioCtx.state === 'closed') S.audioCtx = new AC(); } catch (e) { return null; }
+    try { if (S.audioCtx.state === 'suspended') S.audioCtx.resume(); } catch (e) {}
+    return S.audioCtx;
+  }
+  function haptic(ms) { try { if (PHONE && navigator.vibrate) navigator.vibrate(ms || 12); } catch (e) {} }
+  function cueBeep(freq, dur, vol) {
+    if (!PHONE) return;
+    try {
+      var ctx = ensureAudioCtx(); if (!ctx) return;
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = freq;
+      g.gain.value = vol || 0.035;
+      o.connect(g); g.connect(ctx.destination);
+      var t = ctx.currentTime; o.start(t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (dur || 0.06));
+      o.stop(t + (dur || 0.06) + 0.01);
+    } catch (e) {}
+  }
+  function feedbackTurn(kind) {
+    if (kind === 'listen') { haptic(10); }
+    else if (kind === 'think') { haptic(15); }
+    else if (kind === 'speak') { haptic(22); cueBeep(740, 0.07, 0.03); }
+    else if (kind === 'done') { cueBeep(920, 0.05, 0.025); }
+  }
+  function makePcmPlayer() {
+    var ctx = ensureAudioCtx(); if (!ctx) return null;
+    var stopped = false, started = false, nextT = 0, srcs = [], ctxRate = ctx.sampleRate, inRate = 16000;
+    function schedule(f32) {
+      if (stopped || !f32.length) return;
+      var buf = ctx.createBuffer(1, f32.length, ctxRate); buf.getChannelData(0).set(f32);
+      var src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+      var when = Math.max(ctx.currentTime + 0.02, nextT); src.start(when); nextT = when + buf.duration;
+      src.onended = function () { var i = srcs.indexOf(src); if (i >= 0) srcs.splice(i, 1); };
+      srcs.push(src);
+    }
+    function resample(int16) {
+      var n = int16.length; if (!n) return new Float32Array(0);
+      if (ctxRate === inRate) { var f = new Float32Array(n); for (var i = 0; i < n; i++) f[i] = int16[i] / 32768; return f; }
+      var ratio = ctxRate / inRate, m = Math.max(1, Math.floor(n * ratio)), out = new Float32Array(m);
+      for (var j = 0; j < m; j++) { var pos = j / ratio, i0 = Math.floor(pos), fr = pos - i0, a = int16[i0] || 0, b = (i0 + 1 < n ? int16[i0 + 1] : a); out[j] = (a + (b - a) * fr) / 32768; }
+      return out;
+    }
+    function write(bytes) {
+      if (stopped) return;
+      var u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      var len = u8.length & ~1; if (!len) return;
+      var dv = new DataView(u8.buffer, u8.byteOffset, len), n = len / 2, arr = new Int16Array(n);
+      for (var i = 0; i < n; i++) arr[i] = dv.getInt16(i * 2, true);
+      if (!started) { started = true; nextT = ctx.currentTime + 0.10; }
+      else if (nextT < ctx.currentTime + 0.03) nextT = ctx.currentTime + 0.06;
+      schedule(resample(arr));
+    }
+    function finish() {
+      if (stopped) return Promise.resolve();
+      return new Promise(function (res) {
+        var t0 = Date.now();
+        function chk() {
+          var stuck = Date.now() - t0 > 30000 || (ctx.state === 'suspended' && Date.now() - t0 > 1500);
+          if (stopped || ctx.currentTime >= nextT + 0.03 || stuck) { if (ctx.state !== 'running') { try { ctx.close(); } catch (e) {} if (S.audioCtx === ctx) S.audioCtx = null; } res(); }
+          else setTimeout(chk, 80);
+        }
+        chk();
+      });
+    }
+    function stop() {
+      if (stopped) return; stopped = true;
+      for (var i = 0; i < srcs.length; i++) { try { srcs[i].stop(); } catch (e) {} }
+      srcs = [];
+      try { ctx.close(); } catch (e) {}
+      if (S.audioCtx === ctx) S.audioCtx = null;
+    }
+    return { write: write, finish: finish, stop: stop };
+  }
+  function uploadPhoneLegacy(blob) {
     var u = window.rwvRel ? window.rwvRel('/xz/webchat') : '/xz/webchat';
     fetch(u, { method: 'POST', headers: { 'content-type': blob.type || 'audio/webm' }, body: blob }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; });
     }).then(function (r) {
       endProcessing();
-      appendTurn({ ts: Date.now(), user: r.userText || '', reply: r.reply || '', latencyMs: r.latencyMs || 0 });
+      if (r.convId) addServerTurn({ id: r.convId, ts: Date.now(), user: r.userText || '', reply: r.reply || '', latencyMs: r.latencyMs || 0 });
+      else if (!S.sseOpen) appendTurn({ ts: Date.now(), user: r.userText || '', reply: r.reply || '', latencyMs: r.latencyMs || 0 });
       if (r.audioUrl) {
         try {
           if (S.activeAudio) { S.activeAudio.pause(); S.activeAudio = null; }
@@ -697,6 +896,34 @@
         } catch (e) { fallbackSpeech(r.reply); }
       } else fallbackSpeech(r.reply);
     }).catch(function (e) {
+      endProcessing(); toast(e.message || 'Xiaozhi cloud lỗi', 4500);
+    });
+  }
+  function uploadPhone(blob) {
+    beginProcessing(); ensureAudioCtx();
+    var player = makePcmPlayer();
+    if (!player || !window.fetch) { uploadPhoneLegacy(blob); return; }
+    var ctrl = (window.AbortController ? new AbortController() : null);
+    S.phoneAbort = ctrl; S.phonePlayer = player;
+    var u = window.rwvRel ? window.rwvRel('/xz/webchat-stream') : '/xz/webchat-stream';
+    fetch(u, { method: 'POST', headers: { 'content-type': blob.type || 'audio/webm' }, body: blob, signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), { status: r.status }); });
+      if (!r.body || !r.body.getReader) {
+        return r.arrayBuffer().then(function (ab) { if (ab && ab.byteLength) { S.phase = 'speaking'; updateVoiceUi(); player.write(new Uint8Array(ab)); } });
+      }
+      var reader = r.body.getReader(), got = false;
+      function pump() { return reader.read().then(function (x) { if (x.done) return; if (x.value && x.value.length) { if (!got) { got = true; S.phase = 'speaking'; updateVoiceUi(); } player.write(x.value); } return pump(); }); }
+      return pump().then(function () { return player.finish().then(function () { if (!got) throw Object.assign(new Error('empty'), { fallback: true }); }); });
+    }).then(function () {
+      if (S.phonePlayer === player) S.phonePlayer = null;
+      if (S.phoneAbort === ctrl) S.phoneAbort = null;
+      endProcessing(); pollState();
+    }).catch(function (e) {
+      if (S.phonePlayer === player) S.phonePlayer = null;
+      if (S.phoneAbort === ctrl) S.phoneAbort = null;
+      try { player.stop(); } catch (_) {}
+      if (e && e.name === 'AbortError') { endProcessing(); return; }
+      if (e && (!e.status || e.status === 404 || e.status === 405 || e.status === 501 || e.fallback)) { endProcessing(); uploadPhoneLegacy(blob); return; }
       endProcessing(); toast(e.message || 'Xiaozhi cloud lỗi', 4500);
     });
   }
@@ -722,9 +949,14 @@
       b.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
     }
   })();
+  $('orbWrap').addEventListener('click', function () {
+    if (S.live && S.live.active && S.live.status !== 'listening') { interruptSpeech(); return; }
+    if (!S.live && S.processing) interruptSpeech();
+  });
   $('btnStop').onclick = function () {
     clearSpeakTimer();
     if (S.live && S.live.active) {
+      if (S.live.status === 'replying' || S.live.status === 'thinking') { interruptSpeech(); return; }
       api('handsfree', { body: { action: 'stop', dev: DEV || undefined } }).catch(function () {});
       S.live = null; S.liveWas = false; updateVoiceUi(); return;
     }
@@ -739,17 +971,47 @@
       api('voice?act=cancel', { method: 'POST' }).catch(function () {});
       S.recording = false; updateVoiceUi(); return;
     }
-    if (S.activeAudio) { try { S.activeAudio.pause(); } catch (e) {} S.activeAudio = null; }
-    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); } catch (e) {}
-    api('abort', { body: { dev: DEV || undefined } }).catch(function () {});
-    if (S.processing) endProcessing();
+    if (S.liveTurn) clearLiveTurn();
+    interruptSpeech();
   };
 
   // ── Settings ─────────────────────────────────────────────────────────────────────────────────────────────────────
+  function runMicTest() {
+    if (S.micTestBusy) return;
+    if (!S.state || S.state.state !== 'ready' || S.recording || S.processing || S.live || S.state.busy) { toast('Đang bận — thử lại sau ít giây', 3000); return; }
+    S.micTestBusy = true; $('btnMicTest').disabled = true; $('micTestOut').textContent = 'Đang thu 3 giây…';
+    function finish(d, err) {
+      S.micTestBusy = false; $('btnMicTest').disabled = false;
+      $('micTestOut').textContent = err ? ('Lỗi: ' + err) : diagText(d);
+    }
+    if (PHONE) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { finish(null, 'Trình duyệt không hỗ trợ micro'); return; }
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        var mime = (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) ? 'audio/webm;codecs=opus' : 'audio/webm';
+        var rec; try { rec = new MediaRecorder(stream, { mimeType: mime }); } catch (e) { rec = new MediaRecorder(stream); }
+        var chunks = []; rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+        rec.onstop = function () {
+          try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+          var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+          var u = window.rwvRel ? window.rwvRel('/xz/micdiag') : '/xz/micdiag';
+          fetch(u, { method: 'POST', headers: { 'content-type': blob.type || 'audio/webm' }, body: blob }).then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.error || 'Lỗi phân tích'); finish(j.diag); }).catch(function (e) { finish(null, e.message || 'Lỗi'); });
+        };
+        rec.start(); setTimeout(function () { try { rec.stop(); } catch (e) {} }, 3000);
+      }).catch(function (e) { finish(null, e && e.message ? e.message : 'Không mở được micro'); });
+      return;
+    }
+    api('micdiag', { body: { action: 'start', dev: DEV } }).then(function () {
+      setTimeout(function () {
+        api('micdiag', { body: { action: 'stop', dev: DEV } }).then(function (r) { finish(r.diag); }).catch(function (e) { finish(null, e.message || 'Lỗi'); });
+      }, 3000);
+    }).catch(function (e) { finish(null, e.message || 'Không bật được micro'); });
+  }
+  $('btnMicTest').onclick = runMicTest;
   $('btnSet').onclick = function () {
     if (!S.state) return;
     $('swRead').classList.toggle('on', !!S.speakOn);
     $('selPlayback').value = (S.state.settings && S.state.settings.playback) || 'cloud';
+    $('micTestOut').textContent = ''; updateDiagFromMetric(); loadMetrics();
     $('settings').hidden = false;
   };
   $('btnSetClose').onclick = function () { $('settings').hidden = true; };
@@ -768,8 +1030,11 @@
   };
 
   window.addEventListener('pagehide', function () {
+    try { if (S.es) S.es.close(); } catch (e) {}
     try { if (S.recorder && S.recorder.state === 'recording') S.recorder.stop(); } catch (e) {}
     try { if (S.phoneStream) S.phoneStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    try { if (S.phoneAbort) S.phoneAbort.abort(); } catch (e) {}
+    try { if (S.phonePlayer) S.phonePlayer.stop(); } catch (e) {}
     try { if (S.activeAudio) S.activeAudio.pause(); } catch (e) {}
     try { if (!PHONE) fetch(window.rwvRel ? window.rwvRel(withDev('/xz/voice?act=cancel')) : withDev('/xz/voice?act=cancel'), { method: 'POST', keepalive: true }).catch(function () {}); } catch (e) {}
     try { if (S.live && S.live.active) fetch(window.rwvRel ? window.rwvRel('/xz/handsfree') : '/xz/handsfree', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'stop', dev: DEV || undefined }), keepalive: true }).catch(function () {}); } catch (e) {}

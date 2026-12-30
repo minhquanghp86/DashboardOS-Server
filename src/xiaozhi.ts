@@ -18,10 +18,10 @@ import crypto from 'node:crypto';
 import WebSocket from 'ws';
 import { camFetch } from './camProxy.js';
 import { isIngress, isLanIp, isLocalBrowser, isLoopback, peerIp } from './requestOrigin.js';
-import { decodeOpusToWav, OpusStreamDecoder, PcmOpusEncoder, pcmToWav, transcodeToOpusFrames, validateWav, wavHasSpeech, wavToPcm } from './xiaozhiAudio.js';
+import { analyzeWav, audioToWav16k, decodeOpusToWav, OpusStreamDecoder, PcmOpusEncoder, pcmToWav, transcodeToOpusFrames, validateWav, wavHasSpeech, wavToPcm } from './xiaozhiAudio.js';
 import { MicPcmNormalizer } from './xiaozhiTtsPcm.js';
-import { playPanelCloudPcm, playPanelAudio, speakPanelFallback, startPanelCloudPcm, stopPanelAudio, stopPanelCloudPcm, type PanelPcmStream } from './xiaozhiSpeech.js';
-import { endCall, isInCall, onMicListener, startCall } from './callBridge.js';
+import { PhonePcmStream, playPanelCloudPcm, playPanelAudio, speakPanelFallback, startPanelCloudPcm, stopPanelAudio, stopPanelCloudPcm, type PanelPcmStream } from './xiaozhiSpeech.js';
+import { endCall, isInCall, onMicListener, setPanelVoicePriority, startCall } from './callBridge.js';
 
 export const XZ_OTA_DEFAULT = 'https://api.tenclass.net/xiaozhi/ota/';
 export const MAX_VOICE_SEC = 60;
@@ -51,14 +51,26 @@ export interface XiaozhiProcessResult {
   audioUrl?: string; spoken: 'cloud' | 'piper' | null; latencyMs: number;
 }
 export interface XiaozhiLiveView { active: boolean; status: 'listening' | 'thinking' | 'replying'; user?: string; reply?: string; dev?: string }
+export interface XiaozhiTurnMetric {
+  ts: number; id: string; source: 'p4' | 'phone' | 'handsfree'; dev?: string;
+  ok: boolean; latencyMs: number; firstAudioMs?: number; playbackMs?: number; audioMs?: number;
+  stream?: { framesSent: number; fillFrames: number; gaps80: number; underruns: number; startedAt: number; finishedAt: number };
+  cloud?: CloudTurnTiming;
+  error?: string;
+}
+interface SseClient { res: http.ServerResponse; dev?: string }
 
 interface HandsfreeSession {
   dev: string; unsub: () => void; timer: NodeJS.Timeout;
   preRoll: Buffer[]; utter: Buffer[]; speechFrames: number; silenceMs: number;
   noiseDrms: number; noiseRms: number; voicedRun: number; calibFrames: number;
-  speaking: boolean; busy: boolean; lastVoiceAt: number; startedAt: number;
+  speaking: boolean; busy: boolean; busySince: number; lastVoiceAt: number; startedAt: number;
   status: 'listening' | 'thinking' | 'replying'; user?: string; reply?: string;
-  encoder: PcmOpusEncoder | null; normalizer: MicPcmNormalizer | null; opusPackets: Buffer[];
+  encoder: PcmOpusEncoder | null; normalizer: MicPcmNormalizer | null; opusPackets: Buffer[]; opusSent: number;
+  cloudTurn: CloudTurnHandle | null; turnStarting: Promise<CloudTurnHandle | null> | null;
+  turnReady: boolean; turnCancelled: boolean; turnStartError: Error | null; streamGen: number;
+  panelPcm: PanelPcmStream | null; panelDecoder: OpusStreamDecoder | null; streamErr: boolean;
+  firstAudioMs?: number; turnFinalizeAt: number; turnStartedAt: number;
 }
 
 function dataDir(): string { return fs.existsSync('/data') ? '/data' : path.join(process.cwd(), 'data'); }
@@ -156,16 +168,28 @@ function loadConfig(): XiaozhiConfig {
 // ── Cloud WS client ───────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface AudioStreamHooks {
+  onStt?: (text: string) => void;
+  onSentence?: (text: string) => void;
   onTtsStart?: (sampleRate: number) => void;
   onTtsPacket?: (pkt: Buffer) => void;
   onTtsEnd?: () => void;
 }
+export interface CloudTurnTiming { sttMs?: number; ttsStartMs?: number; firstPacketMs?: number; ttsEndMs?: number; totalMs: number }
+export interface XiaozhiCloudResult {
+  userText: string; reply: string; ttsPackets: Buffer[]; ttsSampleRate: number; latencyMs: number; timing: CloudTurnTiming;
+}
+export interface CloudTurnHandle {
+  sendPacket(pkt: Buffer): void;
+  finish(): Promise<XiaozhiCloudResult>;
+  cancel(): void;
+}
 interface WsTurn {
-  resolve: (v: { userText: string; reply: string; ttsPackets: Buffer[]; ttsSampleRate: number; latencyMs: number }) => void;
+  resolve: (v: XiaozhiCloudResult) => void;
   reject: (e: Error) => void;
   timer: NodeJS.Timeout;
   userText: string; sentences: string[]; ttsPackets: Buffer[]; ttsSampleRate: number;
   startedAt: number; bytes: number; hooks?: AudioStreamHooks; ttsStarted: boolean;
+  sttAt?: number; ttsStartAt?: number; firstPacketAt?: number; ttsEndAt?: number;
 }
 
 export class XiaozhiCloudClient {
@@ -211,13 +235,23 @@ export class XiaozhiCloudClient {
     }
     const t = this.turn;
     if (!t) return;
-    if (m.type === 'stt' && typeof m.text === 'string') t.userText = cleanText(m.text);
-    else if (m.type === 'tts' && m.state === 'sentence_start' && typeof m.text === 'string') t.sentences.push(cleanText(m.text));
-    else if (m.type === 'tts' && m.state === 'start' && Number.isFinite(Number(m.sample_rate))) {
-      t.ttsSampleRate = Number(m.sample_rate) || 24000;
+    if (m.type === 'stt' && typeof m.text === 'string') {
+      t.userText = cleanText(m.text);
+      if (t.sttAt === undefined) t.sttAt = Date.now();
+      try { t.hooks?.onStt?.(t.userText); } catch { /* */ }
+    }
+    else if (m.type === 'tts' && m.state === 'sentence_start' && typeof m.text === 'string') {
+      const sent = cleanText(m.text);
+      t.sentences.push(sent);
+      try { if (sent) t.hooks?.onSentence?.(sent); } catch { /* */ }
+    }
+    else if (m.type === 'tts' && m.state === 'start') {
+      if (t.ttsStartAt === undefined) t.ttsStartAt = Date.now();
+      if (Number.isFinite(Number(m.sample_rate))) t.ttsSampleRate = Number(m.sample_rate) || 24000;
       if (!t.ttsStarted) { t.ttsStarted = true; try { t.hooks?.onTtsStart?.(t.ttsSampleRate); } catch { /* */ } }
     }
     else if (m.type === 'tts' && m.state === 'stop') {
+      t.ttsEndAt = Date.now();
       try { t.hooks?.onTtsEnd?.(); } catch { /* */ }
       this.finishTurn();
     }
@@ -230,7 +264,15 @@ export class XiaozhiCloudClient {
     if (!t) return;
     this.turn = null; clearTimeout(t.timer);
     const reply = t.sentences.join(' ').replace(/\s+/g, ' ').trim();
-    t.resolve({ userText: t.userText, reply, ttsPackets: t.ttsPackets, ttsSampleRate: t.ttsSampleRate, latencyMs: Date.now() - t.startedAt });
+    const now = Date.now();
+    const timing: CloudTurnTiming = {
+      totalMs: now - t.startedAt,
+      ...(t.sttAt !== undefined ? { sttMs: t.sttAt - t.startedAt } : {}),
+      ...(t.ttsStartAt !== undefined ? { ttsStartMs: t.ttsStartAt - t.startedAt } : {}),
+      ...(t.firstPacketAt !== undefined ? { firstPacketMs: t.firstPacketAt - t.startedAt } : {}),
+      ...(t.ttsEndAt !== undefined ? { ttsEndMs: t.ttsEndAt - t.startedAt } : {}),
+    };
+    t.resolve({ userText: t.userText, reply, ttsPackets: t.ttsPackets, ttsSampleRate: t.ttsSampleRate, latencyMs: now - t.startedAt, timing });
     this.scheduleIdle();
   }
   private failTurn(e: Error): void {
@@ -270,6 +312,7 @@ export class XiaozhiCloudClient {
           const t = this.turn;
           if (t) {
             const b = Buffer.from(data as Buffer);
+            if (t.firstPacketAt === undefined) t.firstPacketAt = Date.now();
             t.bytes += b.length;
             if (t.bytes <= 6 * 1024 * 1024) t.ttsPackets.push(b);
             try { t.hooks?.onTtsPacket?.(b); } catch { /* */ }
@@ -300,24 +343,27 @@ export class XiaozhiCloudClient {
     if (this.ws && this.ws.readyState === WebSocket.OPEN && this.sessionId) return;
     if (this.connecting) return this.connecting;
     this.connecting = (async () => {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         const cfg = this.getCfg();
         if (!cfg.wsUrl || !cfg.wsToken) throw new Error('Chưa kích hoạt Xiaozhi cloud');
         try { await this.openOnce(cfg); return; }
         catch (e) {
-          if (attempt === 0 && (e as any).auth) { await this.refreshToken(); continue; }
+          if ((e as any).auth && attempt < 2) { await this.refreshToken(); continue; }
+          if (attempt < 2) { await new Promise((r) => setTimeout(r, 250 * (attempt + 1))); continue; }
           throw e;
         }
       }
     })().finally(() => { this.connecting = null; });
     return this.connecting;
   }
-  async sendAudio(packets: Buffer[], hooks?: AudioStreamHooks): Promise<{ userText: string; reply: string; ttsPackets: Buffer[]; ttsSampleRate: number; latencyMs: number }> {
+  /** Mo mot luot cloud dang stream: gui listen start, tra handle de day packet dan; finish() gui listen stop va cho ket qua. */
+  async beginTurn(hooks?: AudioStreamHooks): Promise<CloudTurnHandle> {
     if (this.turn) throw Object.assign(new Error('Đang xử lý lượt trước'), { status: 409 });
     await this.ensureConnected();
     this.clearIdle();
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) throw new Error('Chưa kết nối được Xiaozhi cloud');
-    return new Promise((resolve, reject) => {
+    let started = false;
+    const promise = new Promise<XiaozhiCloudResult>((resolve, reject) => {
       const t: WsTurn = {
         resolve, reject, userText: '', sentences: [], ttsPackets: [], ttsSampleRate: 24000,
         startedAt: Date.now(), bytes: 0, hooks, ttsStarted: false,
@@ -325,12 +371,29 @@ export class XiaozhiCloudClient {
       };
       this.turn = t;
       this.send({ session_id: this.sessionId, type: 'listen', state: 'start', mode: 'manual' });
-      for (const pkt of packets) {
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) { this.failTurn(new Error('Mất kết nối Xiaozhi cloud')); return; }
-        this.ws.send(pkt, { binary: true });
-      }
-      this.send({ session_id: this.sessionId, type: 'listen', state: 'stop' });
+      started = true;
     });
+    if (!started) return Promise.reject(new Error('Không mở được lượt cloud'));
+    return {
+      sendPacket: (pkt: Buffer) => {
+        if (!this.turn) return;
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) { this.failTurn(new Error('Mất kết nối Xiaozhi cloud')); return; }
+        try { this.ws.send(pkt, { binary: true }); } catch (e) { this.failTurn(new Error('Mất kết nối Xiaozhi cloud: ' + (e as Error).message)); }
+      },
+      finish: () => {
+        if (this.turn) this.send({ session_id: this.sessionId, type: 'listen', state: 'stop' });
+        return promise;
+      },
+      cancel: () => { promise.catch(() => { /* handled by caller */ }); this.abort(); },
+    };
+  }
+  async sendAudio(packets: Buffer[], hooks?: AudioStreamHooks): Promise<XiaozhiCloudResult> {
+    const turn = await this.beginTurn(hooks);
+    for (const pkt of packets) {
+      if (!this.turn) break;
+      turn.sendPacket(pkt);
+    }
+    return turn.finish();
   }
   abort(): void {
     if (this.turn) {
@@ -348,6 +411,17 @@ export class XiaozhiCloudClient {
 
 // ── Service ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
+let deviceOnlineFn: ((dev: string) => boolean) | null = null;
+let deviceOnlineLoading = false;
+function ensureDeviceOnlineHook(): void {
+  if (deviceOnlineFn || deviceOnlineLoading) return;
+  deviceOnlineLoading = true;
+  import('./deviceManager.js')
+    .then((m) => { deviceOnlineFn = (dev: string) => m.connectedScreens().some((s) => s.id === dev); })
+    .catch(() => { /* test/khong co deviceManager */ })
+    .finally(() => { deviceOnlineLoading = false; });
+}
+
 export class XiaozhiService {
   cfg: XiaozhiConfig;
   convs: XiaozhiTurn[] = [];
@@ -358,13 +432,67 @@ export class XiaozhiService {
   private audio = new Map<string, { buf: Buffer; mime: string; exp: number }>();
   private live: HandsfreeSession | null = null;
   private client: XiaozhiCloudClient;
+  private sseClients = new Set<SseClient>();
+  private metricsLog: XiaozhiTurnMetric[] = [];
+  private ssePing: NodeJS.Timeout;
   constructor() {
     this.cfg = loadConfig();
     try { const raw = JSON.parse(fs.readFileSync(convPath(), 'utf8')); if (Array.isArray(raw)) this.convs = raw.filter((x) => x && typeof x.id === 'string').slice(-100); } catch { /* chua co */ }
     this.client = new XiaozhiCloudClient(() => this.cfg, () => this.fetchOta());
     const t = setInterval(() => this.cleanupAudio(), 60_000); t.unref?.();
     const t2 = setInterval(() => { this.client.close(); }, 10 * 60_000); t2.unref?.();
+    this.ssePing = setInterval(() => {
+      for (const c of this.sseClients) { try { c.res.write(': ping\n\n'); } catch { this.sseClients.delete(c); } }
+    }, 15_000); this.ssePing.unref?.();
   }
+  subscribeEvents(req: http.IncomingMessage, res: http.ServerResponse, dev?: string): SseClient {
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive', 'x-accel-buffering': 'no',
+    });
+    try { res.write(': connected\n\n'); } catch { /* */ }
+    const c: SseClient = { res, dev };
+    this.sseClients.add(c);
+    const gone = () => { this.sseClients.delete(c); };
+    req.on('close', gone); res.on('close', gone); res.on('error', gone);
+    return c;
+  }
+  writeEvent(c: SseClient, event: string, data: unknown): void {
+    try { c.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } catch { this.sseClients.delete(c); }
+  }
+  emit(event: string, data: unknown): void {
+    if (!this.sseClients.size) return;
+    const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const c of this.sseClients) { try { c.res.write(line); } catch { this.sseClients.delete(c); } }
+  }
+  emitStatus(): void { this.emit('status', { busy: this.busy, live: this.live ? this.liveState() : null }); }
+  private cloudEventHooks(source: 'p4' | 'phone', dev?: string, extra?: Partial<AudioStreamHooks>): AudioStreamHooks {
+    return {
+      onStt: (text) => { const t = cleanText(text); if (t) this.emit('stt', { text: t, source, dev }); },
+      onSentence: (text) => { const t = cleanText(text); if (t) this.emit('sentence', { text: t, source, dev }); },
+      ...extra,
+    };
+  }
+  private recordMetric(m: XiaozhiTurnMetric): void {
+    this.metricsLog.push(m);
+    if (this.metricsLog.length > 100) this.metricsLog = this.metricsLog.slice(-100);
+    this.emit('metrics', { last: m });
+  }
+  getMetrics(): { turns: XiaozhiTurnMetric[]; sseClients: number } {
+    return { turns: this.metricsLog.slice(-50), sseClients: this.sseClients.size };
+  }
+  /** (30/12/2026) Man doi trang/thoat app xiaozhi -> dong handsfree neu dang mo (tranh 'cuoc goi ma'). */
+  onDeviceUrl(dev: string, url: string): void {
+    const l = this.live;
+    if (l && l.dev === dev && !/xiaozhi\.html/i.test(url)) {
+      console.log(`[xiaozhi] ${dev}: doi trang -> dong handsfree (${url.slice(0, 80)})`);
+      this.stopHandsfree('url-changed');
+    }
+  }
+  async warmup(): Promise<boolean> {
+    try { await this.client.ensureConnected(); return true; } catch (e) { console.warn('[xiaozhi] warmup loi:', (e as Error).message); return false; }
+  }
+  hasLiveSession(): boolean { return !!this.live; }
   private saveCfg(): void { atomicWrite(configPath(), JSON.stringify(this.cfg, null, 2)); }
   private saveConvs(): void { atomicWrite(convPath(), JSON.stringify(this.convs.slice(-100))); }
   private cleanupAudio(): void {
@@ -445,9 +573,10 @@ export class XiaozhiService {
     if (patch && typeof patch.autoRead === 'boolean') this.cfg.settings.autoRead = patch.autoRead;
     if (patch && (patch.playback === 'cloud' || patch.playback === 'piper')) this.cfg.settings.playback = patch.playback;
     this.saveCfg();
+    this.emitStatus();
     return { ...this.cfg.settings };
   }
-  clearConversations(): void { this.convs = []; this.saveConvs(); this.audio.clear(); }
+  clearConversations(): void { this.convs = []; this.saveConvs(); this.audio.clear(); this.emit('clear', {}); }
   getAudio(id: string): { buf: Buffer; mime: string } | null {
     if (!AUDIO_ID_RE.test(id)) return null;
     const a = this.audio.get(id);
@@ -461,7 +590,7 @@ export class XiaozhiService {
     if (this.audio.size > 30) { const oldest = [...this.audio.keys()].slice(0, this.audio.size - 30); for (const k of oldest) this.audio.delete(k); }
     return `/xz/audio/${id}`;
   }
-  async processAudio(input: Buffer, source: 'p4' | 'phone', dev?: string, opts?: { awaitPlayback?: boolean; preEncodedPackets?: Buffer[]; onTurn?: (t: { userText: string; reply: string; audioUrl?: string }) => void }): Promise<XiaozhiProcessResult> {
+  async processAudio(input: Buffer, source: 'p4' | 'phone', dev?: string, opts?: { awaitPlayback?: boolean; preEncodedPackets?: Buffer[]; metricSource?: 'p4' | 'phone' | 'handsfree'; phoneStream?: { write(frame: Buffer): boolean }; onTurn?: (t: { userText: string; reply: string; audioUrl?: string }) => void }): Promise<XiaozhiProcessResult> {
     if (this.busy) throw Object.assign(new Error('Đang xử lý lượt trước, thử lại sau ít giây.'), { status: 409 });
     if (!input || !input.length) throw Object.assign(new Error('Thiếu âm thanh.'), { status: 400 });
     if (input.length > MAX_AUDIO_BYTES) throw Object.assign(new Error('Âm thanh quá lớn.'), { status: 413 });
@@ -473,49 +602,87 @@ export class XiaozhiService {
       if (!wavHasSpeech(input)) throw Object.assign(new Error('Không nghe thấy giọng nói — thử nói gần mic hơn.'), { status: 400 });
     }
     this.busy = true;
+    this.emitStatus();
     const tStart = Date.now();
+    let pcmStream: PanelPcmStream | null = null;
+    let phonePcm: PhonePcmStream | null = null;
+    let savedMetric = false;
+    let cloudTiming: CloudTurnTiming | undefined;
+    let convIdForMetric = '';
+    const record = (ok: boolean, latencyMs: number, extra?: { firstAudioMs?: number; error?: string }) => {
+      if (savedMetric) return; savedMetric = true;
+      const st = (pcmStream || phonePcm)?.stats();
+      this.recordMetric({
+        ts: Date.now(), id: convIdForMetric || crypto.randomBytes(4).toString('hex'), source: opts?.metricSource ?? source,
+        ...(dev ? { dev } : {}), ok, latencyMs,
+        ...(extra?.firstAudioMs !== undefined ? { firstAudioMs: extra.firstAudioMs } : {}),
+        ...(st ? { audioMs: Math.round(st.framesSent * 20), stream: { framesSent: st.framesSent, fillFrames: st.fillFrames, gaps80: st.gaps80, underruns: st.underruns, startedAt: st.startedAt, finishedAt: st.finishedAt } } : {}),
+        ...(cloudTiming ? { cloud: cloudTiming } : {}),
+        ...(extra?.error ? { error: extra.error as string } : {}),
+      });
+    };
     try {
       if (!this.cfg.wsToken) throw Object.assign(new Error('Chưa kích hoạt Trợ lý Xiaozhi.'), { status: 400 });
       const frames = opts?.preEncodedPackets?.length
         ? { packets: opts.preEncodedPackets, sampleRate: 16000, frameDurationMs: 60 }
         : await transcodeToOpusFrames(input);
-      const wantStream = source === 'p4' && !!dev && this.cfg.settings.autoRead && this.cfg.settings.playback === 'cloud';
-      let pcmStream: PanelPcmStream | null = null;
+      const p4Stream = source === 'p4' && !!dev && this.cfg.settings.autoRead && this.cfg.settings.playback === 'cloud';
+      const phoneStreamMode = source === 'phone' && !!opts?.phoneStream;
+      const wantStream = p4Stream || phoneStreamMode;
       let decoder: OpusStreamDecoder | null = null;
       let streamErr = false;
       let firstAudioMs: number | undefined;
-      const hooks = wantStream ? {
+      const streamExtra: Partial<AudioStreamHooks> = wantStream ? {
         onTtsStart: (sr: number) => {
           try {
-            pcmStream = startPanelCloudPcm(dev!, () => { if (firstAudioMs === undefined) firstAudioMs = Date.now() - tStart; });
-            const st = pcmStream;
-            decoder = new OpusStreamDecoder(sr || 24000, (pcm) => { st.push(pcm); });
+            if (phoneStreamMode) {
+              const ps = new PhonePcmStream(opts!.phoneStream!.write, () => {
+                if (firstAudioMs === undefined) firstAudioMs = Date.now() - tStart;
+                this.emit('audio_start', { source: 'phone', firstAudioMs });
+              });
+              phonePcm = ps;
+              void ps.done.then(() => this.emit('audio_end', { source: 'phone' }));
+              decoder = new OpusStreamDecoder(sr || 24000, (pcm) => { ps.push(pcm); });
+            } else {
+              pcmStream = startPanelCloudPcm(dev!, () => {
+                if (firstAudioMs === undefined) firstAudioMs = Date.now() - tStart;
+                this.emit('audio_start', { source: 'p4', dev, firstAudioMs });
+              });
+              void pcmStream.done.then(() => this.emit('audio_end', { source: 'p4', dev }));
+              const st = pcmStream;
+              decoder = new OpusStreamDecoder(sr || 24000, (pcm) => { st.push(pcm); });
+            }
           } catch (e) { streamErr = true; console.warn('[xiaozhi] stream TTS loi:', (e as Error).message); }
         },
         onTtsPacket: (pkt: Buffer) => {
           try { decoder?.push(pkt); } catch { streamErr = true; }
         },
         onTtsEnd: () => {
-          const d = decoder, ps = pcmStream;
+          const d = decoder, ps = pcmStream || (phonePcm as PhonePcmStream | null);
           if (!d) { ps?.end(); return; }
           void d.end().then(() => ps?.end()).catch(() => ps?.end());
         },
-      } : undefined;
+      } : {};
+      const hooks = this.cloudEventHooks(source, dev, streamExtra);
       let out;
       try { out = await this.client.sendAudio(frames.packets, hooks); }
-      catch (e) { try { (decoder as OpusStreamDecoder | null)?.cancel(); } catch { /* */ } if (wantStream) stopPanelCloudPcm(dev!); throw e; }
+      catch (e) { try { (decoder as OpusStreamDecoder | null)?.cancel(); } catch { /* */ } if (p4Stream && dev) stopPanelCloudPcm(dev); try { (phonePcm as PhonePcmStream | null)?.stop(); } catch { /* */ } throw e; }
+      cloudTiming = out.timing;
       const userText = cleanText(out.userText) || '(không nhận ra lời nói)';
       const reply = cleanText(out.reply) || 'Xiaozhi đã trả lời nhưng không có văn bản.';
       let audioUrl: string | undefined; let wavReply: Buffer | undefined;
-      const streamedOk = wantStream && !!pcmStream && !streamErr;
+      const streamedOk = wantStream && !streamErr && (phoneStreamMode ? !!phonePcm : !!pcmStream);
       if (!streamedOk && out.ttsPackets.length) {
         try { wavReply = await decodeOpusToWav(out.ttsPackets, out.ttsSampleRate || 24000); audioUrl = this.storeAudio(wavReply); }
         catch (e) { console.warn('[xiaozhi] decode TTS lỗi:', (e as Error).message); }
       }
       const convId = crypto.randomBytes(6).toString('hex');
+      convIdForMetric = convId;
       const latencyMs = (streamedOk && firstAudioMs !== undefined) ? firstAudioMs : Date.now() - tStart;
-      this.convs.push({ id: convId, ts: Date.now(), user: userText, reply, latencyMs });
+      const conv: XiaozhiTurn = { id: convId, ts: Date.now(), user: userText, reply, latencyMs };
+      this.convs.push(conv);
       this.convs = this.convs.slice(-100); this.saveConvs();
+      this.emit('turn', { ...conv, source, ...(dev ? { dev } : {}), ...(audioUrl ? { audioUrl } : {}) });
       opts?.onTurn?.({ userText, reply, ...(audioUrl ? { audioUrl } : {}) });
       let spoken: 'cloud' | 'piper' | null = null;
       if (source === 'p4' && dev && this.cfg.settings.autoRead) {
@@ -531,15 +698,49 @@ export class XiaozhiService {
             spoken = 'cloud';
           } else if (await speakPanelFallback(dev, reply)) spoken = 'piper';
         } else if (await speakPanelFallback(dev, reply)) spoken = 'piper';
+      } else if (phoneStreamMode) {
+        if (streamedOk && phonePcm) {
+          spoken = 'cloud';
+          if (opts?.awaitPlayback) await (phonePcm as PhonePcmStream).done;
+        } else if (wavReply) {
+          const pcm = wavToPcm(wavReply);
+          if (pcm.length) {
+            const ps = new PhonePcmStream(opts!.phoneStream!.write, () => { if (firstAudioMs === undefined) firstAudioMs = Date.now() - tStart; });
+            phonePcm = ps; spoken = 'cloud'; ps.push(pcm); ps.end();
+            if (opts?.awaitPlayback) await ps.done;
+          }
+        }
+      } else if (source === 'phone' && audioUrl) {
+        this.emit('audio_ready', { source, ...(dev ? { dev } : {}), audioUrl });
       }
       this.lastError = null;
+      record(true, latencyMs, { firstAudioMs });
       return { ok: true, userText, reply, convId, ...(audioUrl ? { audioUrl } : {}), spoken, latencyMs };
     } catch (e) {
-      if ((e as any).code !== 'ABORTED') this.lastError = (e as Error).message || 'Lỗi Xiaozhi';
+      const aborted = (e as any)?.code === 'ABORTED';
+      if (!aborted) {
+        this.lastError = (e as Error).message || 'Lỗi Xiaozhi';
+        this.emit('error', { source, ...(dev ? { dev } : {}), message: this.lastError });
+      }
+      try { (phonePcm as PhonePcmStream | null)?.stop(); } catch { /* */ }
+      if (pcmStream) { try { (pcmStream as PanelPcmStream).stop(); } catch { /* */ } }
+      record(false, Date.now() - tStart, { error: aborted ? 'ABORTED' : (this.lastError || 'Lỗi Xiaozhi') });
       throw e;
-    } finally { this.busy = false; }
+    } finally {
+      this.busy = false;
+      this.emitStatus();
+    }
   }
   async abort(dev?: string): Promise<void> {
+    const l = this.live && dev && this.live.dev === dev ? this.live : null;
+    if (l) {
+      if (l.speaking && !l.busy) { this.cancelStreamingTurn(l); this.client.abort(); return; }
+      try { l.panelDecoder?.cancel(); } catch { /* */ }
+      if (l.panelPcm) { try { l.panelPcm.stop(); } catch { /* */ } }
+      stopPanelCloudPcm(l.dev);
+      this.client.abort();
+      return;
+    }
     this.client.abort();
     if (dev) { stopPanelCloudPcm(dev); await stopPanelAudio(dev).catch(() => false); }
   }
@@ -561,42 +762,143 @@ export class XiaozhiService {
     const l: HandsfreeSession = {
       dev, unsub: () => {}, timer: setInterval(() => {}, 1000), preRoll: [], utter: [],
       speechFrames: 0, silenceMs: 0, noiseDrms: 0, noiseRms: 0, voicedRun: 0, calibFrames: 0,
-      speaking: false, busy: false, lastVoiceAt: Date.now(), startedAt: Date.now(), status: 'listening',
-      encoder: null, normalizer: null, opusPackets: [],
+      speaking: false, busy: false, busySince: 0, lastVoiceAt: Date.now(), startedAt: Date.now(), status: 'listening',
+      encoder: null, normalizer: null, opusPackets: [], opusSent: 0,
+      cloudTurn: null, turnStarting: null, turnReady: false, turnCancelled: false, turnStartError: null, streamGen: 0,
+      panelPcm: null, panelDecoder: null, streamErr: false, firstAudioMs: undefined, turnFinalizeAt: 0, turnStartedAt: 0,
     };
     clearInterval(l.timer);
     l.timer = setInterval(() => {
       if (this.live !== l) return;
-      if (!l.busy && Date.now() - l.lastVoiceAt > 12_000) { this.stopHandsfree('idle'); }
+      const now = Date.now();
+      if (l.busy && l.busySince && now - l.busySince > 75_000) {
+        console.warn(`[xiaozhi] ${dev}: watchdog handsfree (busy qua 75s) -> ket thuc`);
+        this.stopHandsfree('watchdog'); return;
+      }
+      if (!l.busy && now - l.lastVoiceAt > 12_000) { this.stopHandsfree('idle'); return; }
+      if (!l.busy && deviceOnlineFn && !deviceOnlineFn(dev)) { this.stopHandsfree('device-offline'); return; }
     }, 1000); l.timer.unref?.();
     l.unsub = onMicListener(dev, (pcm) => this.onHandsfreePcm(l, pcm));
     this.live = l;
     console.log(`[xiaozhi] ${dev}: handsfree bat dau`);
+    setPanelVoicePriority(dev, 1);
+    this.emitStatus();
+    void this.warmup();
+    ensureDeviceOnlineHook();
     return true;
   }
   stopHandsfree(reason = 'stop'): void {
     const l = this.live; if (!l) return;
     this.live = null;
     clearInterval(l.timer);
+    l.streamGen++;
     try { l.encoder?.close(); } catch { /* */ }
-    l.encoder = null; l.normalizer = null; l.opusPackets = [];
+    l.encoder = null; l.normalizer = null; l.opusPackets = []; l.opusSent = 0;
+    try { l.cloudTurn?.cancel(); } catch { /* */ }
+    try { l.panelDecoder?.cancel(); } catch { /* */ }
+    l.panelPcm = null; l.panelDecoder = null; l.cloudTurn = null; l.turnStarting = null;
     try { l.unsub(); } catch { /* */ }
     stopPanelCloudPcm(l.dev);
     this.client.abort();
     endCall(l.dev);
+    setPanelVoicePriority(l.dev, 0);
     console.log(`[xiaozhi] ${l.dev}: handsfree ket thuc (${reason})`);
+    this.emitStatus();
   }
   private resetEncoding(l: HandsfreeSession): void {
     try { l.encoder?.close(); } catch { /* */ }
-    l.encoder = null; l.normalizer = null; l.opusPackets = [];
+    l.encoder = null; l.normalizer = null; l.opusPackets = []; l.opusSent = 0;
   }
-  /** Chuan hoa + encode realtime 1 khung mic 20 ms de san sang khi het cau (khong cho ffmpeg luc finalize). */
+  private resetStreamFields(l: HandsfreeSession): void {
+    l.streamGen++;
+    try { l.panelDecoder?.cancel(); } catch { /* */ }
+    l.cloudTurn = null; l.turnStarting = null; l.turnReady = false; l.turnCancelled = false;
+    l.turnStartError = null; l.panelPcm = null; l.panelDecoder = null; l.streamErr = false;
+    l.firstAudioMs = undefined; l.opusSent = 0; l.turnFinalizeAt = 0; l.turnStartedAt = 0;
+  }
+  private flushUnsentOpus(l: HandsfreeSession): void {
+    if (!l.turnReady || !l.cloudTurn) return;
+    while (l.opusSent < l.opusPackets.length) {
+      const pkt = l.opusPackets[l.opusSent++];
+      l.cloudTurn.sendPacket(pkt);
+    }
+  }
+  /** Chuan hoa + encode realtime 1 khung mic 20 ms, day ngay len cloud neu turn dang mo. */
   private encodeMicFrame(l: HandsfreeSession, frame: Buffer): void {
     if (!l.encoder || !l.normalizer) return;
     const norm = l.normalizer.process(frame);
     if (!norm.length) return;
     const pk = l.encoder.push(norm);
-    if (pk.length) l.opusPackets.push(...pk);
+    if (pk.length) { l.opusPackets.push(...pk); this.flushUnsentOpus(l); }
+  }
+  /** Mo luot cloud ngay khi bat dau noi; packet Opus duoc day song song khi nguoi dung dang noi. */
+  private startStreamingTurn(l: HandsfreeSession): void {
+    const gen = ++l.streamGen;
+    l.turnStartedAt = Date.now();
+    const wantStream = this.cfg.settings.autoRead && this.cfg.settings.playback === 'cloud';
+    const hooks: AudioStreamHooks = {
+      onStt: (text) => {
+        const t = cleanText(text);
+        if (!t) return;
+        l.user = t;
+        this.emit('stt', { text: t, source: 'p4', dev: l.dev });
+        this.emitStatus();
+      },
+      onSentence: (text) => {
+        const t = cleanText(text);
+        if (!t) return;
+        l.reply = l.reply ? (l.reply + ' ' + t) : t;
+        this.emit('sentence', { text: t, source: 'p4', dev: l.dev });
+        this.emitStatus();
+      },
+      onTtsStart: (sr: number) => {
+        if (!wantStream || l.panelPcm || l.streamGen !== gen) return;
+        try {
+          l.status = 'replying'; this.emitStatus();
+          const ps = startPanelCloudPcm(l.dev, () => {
+            l.firstAudioMs = Date.now() - (l.turnFinalizeAt || l.turnStartedAt);
+            this.emit('audio_start', { source: 'p4', dev: l.dev, firstAudioMs: l.firstAudioMs });
+          });
+          l.panelPcm = ps;
+          void ps.done.then(() => this.emit('audio_end', { source: 'p4', dev: l.dev }));
+          l.panelDecoder = new OpusStreamDecoder(sr || 24000, (pcm) => { ps.push(pcm); });
+        } catch (e) { l.streamErr = true; console.warn('[xiaozhi] stream TTS loi:', (e as Error).message); }
+      },
+      onTtsPacket: (pkt: Buffer) => {
+        if (!l.panelDecoder) return;
+        try { l.panelDecoder.push(pkt); } catch { l.streamErr = true; }
+      },
+      onTtsEnd: () => {
+        const d = l.panelDecoder, ps = l.panelPcm;
+        if (!d) { ps?.end(); return; }
+        void d.end().then(() => ps?.end()).catch(() => ps?.end());
+      },
+    };
+    l.turnStarting = this.client.beginTurn(hooks).then((turn) => {
+      if (this.live !== l || l.streamGen !== gen) { try { turn.cancel(); } catch { /* */ } return null; }
+      l.turnStarting = null; l.cloudTurn = turn; l.turnReady = true;
+      this.flushUnsentOpus(l);
+      return turn;
+    }).catch((e) => {
+      if (l.streamGen === gen) { l.turnStarting = null; l.turnStartError = e as Error; }
+      return null;
+    });
+  }
+  private cancelStreamingTurn(l: HandsfreeSession): void {
+    l.streamGen++;
+    l.turnCancelled = true;
+    const turn = l.cloudTurn;
+    const starting = l.turnStarting;
+    l.cloudTurn = null; l.turnStarting = null; l.turnReady = false;
+    try { turn?.cancel(); } catch { /* */ }
+    if (starting) void starting.then((t) => { try { t?.cancel(); } catch { /* */ } }).catch(() => { /* */ });
+    try { l.panelDecoder?.cancel(); } catch { /* */ }
+    if (l.panelPcm) { try { l.panelPcm.stop(); } catch { /* */ } }
+    this.resetEncoding(l);
+    l.preRoll = []; l.utter = []; l.speaking = false; l.silenceMs = 0; l.speechFrames = 0; l.voicedRun = 0;
+    l.busy = false; l.busySince = 0; l.status = 'listening'; l.user = undefined; l.reply = undefined; l.firstAudioMs = undefined;
+    l.streamErr = false; l.panelPcm = null; l.panelDecoder = null; l.turnStartError = null;
+    if (this.live === l) this.emitStatus();
   }
   private onHandsfreePcm(l: HandsfreeSession, pcm: Buffer): void {
     if (this.live !== l || l.busy) return;
@@ -634,9 +936,11 @@ export class XiaozhiService {
           if (l.voicedRun >= 2) { // 2 khung 20ms lien tiep la bat dau (nhay, khong bat nhieu phong)
             l.speaking = true; l.utter = l.preRoll.slice(); l.preRoll = []; l.voicedRun = 0;
             l.speechFrames = 2; l.silenceMs = 0; l.lastVoiceAt = Date.now();
+            this.resetStreamFields(l);
             l.normalizer = new MicPcmNormalizer({ noiseRms: l.noiseRms });
             l.encoder = new PcmOpusEncoder({ sampleRate: 16000, frameMs: 60, bitrate: 24_000 });
-            l.opusPackets = [];
+            l.opusPackets = []; l.opusSent = 0;
+            this.startStreamingTurn(l);
             try { for (const f of l.utter) this.encodeMicFrame(l, f); } catch { this.resetEncoding(l); }
           }
         }
@@ -654,29 +958,117 @@ export class XiaozhiService {
     if (this.live !== l || l.busy) return;
     const raw = Buffer.concat(l.utter);
     l.utter = []; l.preRoll = []; l.speaking = false; l.silenceMs = 0; l.speechFrames = 0; l.voicedRun = 0;
-    // flush not khung Opus cuoi (pad 0 neu thieu) roi dong encoder
     let opusPackets: Buffer[] = [];
     try {
-      if (l.encoder) opusPackets = l.opusPackets.concat(l.encoder.flush());
-    } catch { opusPackets = []; }
-    this.resetEncoding(l);
-    if (raw.length < 16000 * 2 * 0.5) return; // < 0.5s
+      if (l.encoder) {
+        const tail = l.encoder.flush();
+        if (tail.length) l.opusPackets.push(...tail);
+      }
+      opusPackets = l.opusPackets.slice();
+      this.flushUnsentOpus(l);
+    } catch { opusPackets = l.opusPackets.slice(); }
+    try { l.encoder?.close(); } catch { /* */ }
+    l.encoder = null; l.normalizer = null;
+    if (raw.length < 16000 * 2 * 0.5) { this.cancelStreamingTurn(l); return; }
     const wav = pcmToWav(raw, 16000, 1, 16);
-    l.busy = true; l.status = 'thinking'; l.user = undefined; l.reply = undefined;
-    this.processAudio(wav, 'p4', l.dev, {
-      awaitPlayback: true,
-      ...(opusPackets.length ? { preEncodedPackets: opusPackets } : {}),
-      onTurn: (t) => { if (this.live === l) { l.status = 'replying'; l.user = t.userText; l.reply = t.reply; } },
-    }).then(() => {
+    const turnFinalizeAt = Date.now();
+    l.turnFinalizeAt = turnFinalizeAt;
+    l.busy = true; l.busySince = turnFinalizeAt; l.status = 'thinking'; l.user = undefined; l.reply = undefined;
+    this.emitStatus();
+    const doneTurn = () => {
       if (this.live !== l) return;
-      l.busy = false; l.status = 'listening'; l.lastVoiceAt = Date.now();
-      // doi duplex/AGC on dinh sau khi phat TTS
-      setTimeout(() => { if (this.live === l) { l.preRoll = []; l.utter = []; l.speaking = false; l.silenceMs = 0; l.voicedRun = 0; } }, 400);
-    }).catch((e) => {
+      l.streamGen++;
+      try { l.panelDecoder?.cancel(); } catch { /* */ }
+      l.cloudTurn = null; l.turnStarting = null; l.turnReady = false; l.turnCancelled = false;
+      l.turnStartError = null; l.panelPcm = null; l.panelDecoder = null; l.streamErr = false;
+      l.firstAudioMs = undefined; l.opusSent = 0; l.turnFinalizeAt = 0; l.turnStartedAt = 0; l.opusPackets = [];
+      l.preRoll = []; l.utter = []; l.speaking = false; l.silenceMs = 0; l.speechFrames = 0; l.voicedRun = 0;
+      l.busy = false; l.busySince = 0; l.status = 'listening'; l.user = undefined; l.reply = undefined; l.lastVoiceAt = Date.now();
+      setPanelVoicePriority(l.dev, 1);
+      this.emitStatus();
+    };
+    void (async () => {
+      let turn: CloudTurnHandle | null = l.cloudTurn;
+      const starting = l.turnStarting;
+      if (!turn && starting) { try { turn = await starting; } catch { turn = null; } }
+      if (this.live !== l) { try { turn?.cancel(); } catch { /* */ } return; }
+      if (!turn) {
+        const err = l.turnStartError;
+        this.resetStreamFields(l);
+        if (err && ((err as any)?.code === 'ABORTED' || /Đã dừng/.test((err as Error)?.message || ''))) { doneTurn(); return; }
+        // fallback: turn streaming loi truoc khi co ket qua -> dung duong processAudio day du
+        try {
+          await this.processAudio(wav, 'p4', l.dev, {
+            awaitPlayback: true, metricSource: 'handsfree',
+            ...(opusPackets.length ? { preEncodedPackets: opusPackets } : {}),
+            onTurn: (t) => { if (this.live === l) { l.status = 'replying'; l.user = t.userText; l.reply = t.reply; this.emitStatus(); } },
+          });
+        } catch (e) {
+          const aborted = (e as any)?.code === 'ABORTED';
+          if (!aborted) console.warn(`[xiaozhi] handsfree fallback loi: ${(e as Error).message}`);
+        }
+        doneTurn();
+        return;
+      }
+      this.flushUnsentOpus(l);
+      let out;
+      try { out = await turn.finish(); }
+      catch (e) {
+        if (this.live !== l) return;
+        const aborted = (e as any)?.code === 'ABORTED' || /Đã dừng/.test((e as Error)?.message || '');
+        if (!aborted) {
+          this.lastError = (e as Error).message || 'Lỗi Xiaozhi';
+          this.emit('error', { source: 'p4', dev: l.dev, message: this.lastError });
+        }
+        try { l.panelDecoder?.cancel(); } catch { /* */ }
+        if (l.panelPcm) { try { l.panelPcm.stop(); } catch { /* */ } }
+        this.recordMetric({
+          ts: Date.now(), id: crypto.randomBytes(6).toString('hex'), source: 'handsfree', dev: l.dev,
+          ok: false, latencyMs: Date.now() - turnFinalizeAt, ...(aborted ? { error: 'ABORTED' } : { error: this.lastError || 'Lỗi Xiaozhi' }),
+        });
+        doneTurn();
+        if (!aborted) console.warn(`[xiaozhi] handsfree loi: ${(e as Error).message}`);
+        return;
+      }
       if (this.live !== l) return;
-      const aborted = (e as any)?.code === 'ABORTED' || /Đã dừng/.test((e as Error)?.message || '');
-      l.busy = false; l.status = 'listening'; l.lastVoiceAt = Date.now();
-      if (!aborted) console.warn(`[xiaozhi] handsfree loi: ${(e as Error).message}`);
+      const userText = cleanText(out.userText) || '(không nhận ra lời nói)';
+      const reply = cleanText(out.reply) || 'Xiaozhi đã trả lời nhưng không có văn bản.';
+      const streamedOk = !l.streamErr && !!l.panelPcm;
+      let audioUrl: string | undefined; let wavReply: Buffer | undefined;
+      if (!streamedOk && out.ttsPackets.length) {
+        try { wavReply = await decodeOpusToWav(out.ttsPackets, out.ttsSampleRate || 24000); audioUrl = this.storeAudio(wavReply); }
+        catch (e) { console.warn('[xiaozhi] decode TTS loi:', (e as Error).message); }
+      }
+      const convId = crypto.randomBytes(6).toString('hex');
+      const latencyMs = l.firstAudioMs !== undefined ? l.firstAudioMs : Date.now() - turnFinalizeAt;
+      const conv: XiaozhiTurn = { id: convId, ts: Date.now(), user: userText, reply, latencyMs };
+      this.convs.push(conv); this.convs = this.convs.slice(-100); this.saveConvs();
+      this.emit('turn', { ...conv, source: 'p4', dev: l.dev, ...(audioUrl ? { audioUrl } : {}) });
+      l.status = 'replying'; l.user = userText; l.reply = reply; this.emitStatus();
+      if (this.cfg.settings.autoRead) {
+        if (this.cfg.settings.playback === 'cloud' && streamedOk && l.panelPcm) {
+          await l.panelPcm.done;
+        } else if (this.cfg.settings.playback === 'cloud' && wavReply) {
+          const pcm = wavToPcm(wavReply);
+          if (pcm.length) await playPanelCloudPcm(l.dev, pcm).catch(() => false);
+          else await speakPanelFallback(l.dev, reply).catch(() => false);
+        } else {
+          await speakPanelFallback(l.dev, reply).catch(() => false);
+        }
+      }
+      if (this.live !== l) return;
+      const st = l.panelPcm ? l.panelPcm.stats() : undefined;
+      this.recordMetric({
+        ts: Date.now(), id: convId, source: 'handsfree', dev: l.dev, ok: true, latencyMs,
+        ...(l.firstAudioMs !== undefined ? { firstAudioMs: l.firstAudioMs } : {}),
+        ...(st ? { audioMs: Math.round(st.framesSent * 20), stream: { framesSent: st.framesSent, fillFrames: st.fillFrames, gaps80: st.gaps80, underruns: st.underruns, startedAt: st.startedAt, finishedAt: st.finishedAt } } : {}),
+        ...(out.timing ? { cloud: out.timing } : {}),
+      });
+      this.lastError = null;
+      doneTurn();
+    })().catch((e) => {
+      console.warn('[xiaozhi] handsfree streaming loi:', (e as Error)?.message || e);
+      doneTurn();
     });
   }
   close(): void { this.stopHandsfree('close'); this.client.close(); }
@@ -716,6 +1108,7 @@ async function readJson(req: http.IncomingMessage, max = 16_384): Promise<any> {
 function errStatus(e: unknown): number { return Number((e as any)?.status) || 500; }
 function errMsg(e: unknown): string { return (e as Error)?.message || String(e); }
 
+let micDiagDev = '';
 /** true = da xu ly. /xz/* — guard local/ingress/LAN cung origin nhu chat.ts; /xz/audio cho phep thiet bi LAN lay file. */
 export function handleXiaozhiApi(req: http.IncomingMessage, res: http.ServerResponse, url: URL): boolean {
   if (!url.pathname.startsWith('/xz/')) return false;
@@ -732,11 +1125,20 @@ export function handleXiaozhiApi(req: http.IncomingMessage, res: http.ServerResp
     return true;
   }
   if (!isLocalBrowser(req)) { sendJson(res, 403, { error: 'Chỉ dùng được từ màn hình hoặc trang Dashboard trong nhà.' }); return true; }
+  if (route === 'events' && req.method === 'GET') {
+    const svc = getXiaozhiService();
+    const dev = url.searchParams.get('dev') || undefined;
+    const c = svc.subscribeEvents(req, res, dev);
+    void svc.getState().then((st) => svc.writeEvent(c, 'snapshot', st)).catch(() => { /* */ });
+    return true;
+  }
   const opts = { method: req.method || 'GET' };
   (async () => {
     const svc = getXiaozhiService();
     const q = url.searchParams;
     if (route === 'state' && req.method === 'GET') return sendJson(res, 200, await svc.getState());
+    if (route === 'metrics' && req.method === 'GET') return sendJson(res, 200, { ok: true, ...svc.getMetrics() });
+    if (route === 'warmup' && req.method === 'POST') { const ok = await svc.warmup(); return sendJson(res, 200, { ok }); }
     if (route === 'activation' && req.method === 'POST') {
       const body = await readJson(req);
       if (body?.action === 'refresh') await svc.refreshActivation();
@@ -772,6 +1174,7 @@ export function handleXiaozhiApi(req: http.IncomingMessage, res: http.ServerResp
       if (!DEV_RE.test(dev)) throw Object.assign(new Error('Thiếu dev hợp lệ'), { status: 400 });
       if (act === 'start') {
         stopPanelCloudPcm(dev);
+        void svc.warmup();
         const r = await camFetch('/mic/rec?on=1', 'POST', dev);
         if (r.code !== 200) throw Object.assign(new Error(r.code === 404 ? 'Màn hình chưa có micro.' : r.code === 409 ? 'Micro đang bận — thử lại.' : 'Không bật được micro.'), { status: r.code === 409 ? 409 : 502 });
         return sendJson(res, 200, { ok: true });
@@ -784,6 +1187,62 @@ export function handleXiaozhiApi(req: http.IncomingMessage, res: http.ServerResp
         return sendJson(res, 200, out);
       }
       throw Object.assign(new Error('act sai'), { status: 400 });
+    }
+    if (route === 'micdiag' && req.method === 'POST') {
+      const ct = String(req.headers['content-type'] || '').toLowerCase();
+      if (/^(audio\/|application\/octet-stream)/.test(ct)) {
+        if (svc.busy || svc.hasLiveSession()) throw Object.assign(new Error('Đang bận — thử lại sau ít giây.'), { status: 409 });
+        const buf = await readBody(req, MAX_AUDIO_BYTES);
+        const wav = /wav/.test(ct) ? buf : await audioToWav16k(buf);
+        return sendJson(res, 200, { ok: true, diag: analyzeWav(wav) });
+      }
+      const body = await readJson(req).catch(() => ({}));
+      const dev = String(body?.dev || q.get('dev') || '');
+      if (!DEV_RE.test(dev)) throw Object.assign(new Error('Thiếu dev hợp lệ'), { status: 400 });
+      if (svc.busy || svc.hasLiveSession() || isInCall(dev)) throw Object.assign(new Error('Đang bận — không kiểm tra micro lúc này.'), { status: 409 });
+      const act = String(body?.action || '');
+      if (act === 'start') {
+        if (micDiagDev) throw Object.assign(new Error('Đang có một lần kiểm tra micro khác.'), { status: 409 });
+        const r = await camFetch('/mic/rec?on=1', 'POST', dev);
+        if (r.code !== 200) throw Object.assign(new Error(r.code === 404 ? 'Màn hình chưa có micro.' : 'Không bật được micro.'), { status: r.code === 409 ? 409 : 502 });
+        micDiagDev = dev;
+        try { setPanelVoicePriority(dev, 1); } catch { /* */ }
+        return sendJson(res, 200, { ok: true });
+      }
+      if (act === 'stop') {
+        const r = await camFetch('/mic/rec?on=0', 'POST', dev);
+        micDiagDev = '';
+        try { setPanelVoicePriority(dev, 0); } catch { /* */ }
+        if (r.code !== 200) throw Object.assign(new Error('Không lấy được bản ghi âm.'), { status: 502 });
+        return sendJson(res, 200, { ok: true, diag: analyzeWav(r.body) });
+      }
+      if (act === 'cancel') { await camFetch('/mic/rec?on=2', 'POST', dev).catch(() => null); micDiagDev = ''; try { setPanelVoicePriority(dev, 0); } catch { /* */ } return sendJson(res, 200, { ok: true }); }
+      throw Object.assign(new Error('action phải là start, stop hoặc cancel'), { status: 400 });
+    }
+    if (route === 'webchat-stream' && req.method === 'POST') {
+      const ct = String(req.headers['content-type'] || '').toLowerCase();
+      if (!/^(audio\/|application\/octet-stream)/.test(ct)) throw Object.assign(new Error('Cần gửi dữ liệu âm thanh (audio/*).'), { status: 415 });
+      if (svc.busy) throw Object.assign(new Error('Đang xử lý lượt trước, thử lại sau ít giây.'), { status: 409 });
+      const buf = await readBody(req, MAX_AUDIO_BYTES);
+      res.writeHead(200, {
+        'content-type': 'application/x-pcm; rate=16000', 'cache-control': 'no-store',
+        'x-accel-buffering': 'no', 'content-encoding': 'identity',
+      });
+      let closed = false;
+      res.on('close', () => { if (!res.writableEnded) { closed = true; void svc.abort(); } });
+      try {
+        await svc.processAudio(buf, 'phone', undefined, {
+          awaitPlayback: true, metricSource: 'phone',
+          phoneStream: {
+            write: (frame: Buffer) => {
+              if (closed || res.writableEnded) return false;
+              try { res.write(frame); return true; } catch { closed = true; return false; }
+            },
+          },
+        });
+      } catch { /* processAudio da emit error SSE; dong stream */ }
+      if (!res.writableEnded) { try { res.end(); } catch { /* */ } }
+      return;
     }
     if (route === 'webchat' && req.method === 'POST') {
       const ct = String(req.headers['content-type'] || '').toLowerCase();

@@ -1,3 +1,16 @@
+## V2.9.360 (30/12/2026) — Trải nghiệm thời gian thực, ổn định & ưu tiên giọng nói
+
+- **SSE `/xz/events` + UI thời gian thực:** đẩy `snapshot/status/stt/sentence/turn/audio_start/audio_end/error/metrics/clear`; UI `xiaozhi.html` bỏ poll 1 s (còn backup 5 s), hiển thị câu trả lời **từng câu** ngay khi cloud trả, orb/trạng thái tức thì; nút dừng/tap orb **ngắt lời** giữ phiên handsfree (đo trở lại listening ~104 ms); rung/nhẹ trên điện thoại.
+- **Giảm trễ:** làm ấm WebSocket cloud khi bắt đầu handsfree / nhấn mic (`/xz/warmup` + `ensureConnected` retry/backoff); handsfree **mở lượt cloud streaming ngay khi bắt đầu nói** (`beginTurn` → gửi Opus realtime → `listen stop` khi VAD kết thúc, STT đã xong gần như ngay lúc hết câu); tránh xoá `preRoll` 400 ms sau khi phát TTS (không mất lời đáp nhanh).
+- **Điện thoại streaming PCM:** endpoint `POST /xz/webchat-stream` trả PCM 16 kHz chunked qua `PhonePcmStream` (cùng `TtsPcmProcessor` + nhịp 20 ms + filler); UI phát bằng WebAudio resample + jitter đệm 100 ms; có fallback `/xz/webchat` cũ. Đo P4/phone: file test 4,46 s PCM, SSE text từng câu, `latencyMs` ~1,6–2,4 s thay vì chờ cả file.
+- **Chẩn đoán:** `GET /xz/metrics` lưu 50 lượt gần nhất (latency, firstAudio, cloud stt/tts/packet, stream fill/stall80/frames); `analyzeWav()` + API `/xz/micdiag` (P4 thu 3 s, điện thoại thu MediaRecorder) hiển thị RMS/peak/dBFS, noise floor, drms, ngưỡng VAD, kết luận có tiếng; trang Cài đặt có “Kiểm tra micro” + “Chẩn đoán gần đây”.
+- **Ổn định/ưu tiên audio:** broadcaster thêm `setVoicePriority` (level 1 hội thoại ~7 fps video, level 2 TTS ~3 fps + backlog thấp) — giải phóng socket WS khỏi backlog video lớn khi đang nói/nghe; watchdog handsfree 75 s, tự đóng khi thiết bị offline hoặc đổi khỏi `xiaozhi.html`.
+- **Firmware P4 (OTA build `2026-12-30 15:29:08 UTC`, backup `p4-fw-2026-12-30-voice-priority.ota.bin`):**
+  - Giao thức thêm `MsgType::VoiceFrame = 14`; `remote_webview` nhận `voice_speaker_id` (optional) và phát VoiceFrame qua mixer source riêng `voice_spk_mixer_input` **không bị announcement ducking 15 dB**; AudioFrame (web media) vẫn đi kênh media có ducking.
+  - `media_volume` điều khiển cả `media_spk_resampling_input` và `voice_spk_resampling_input`; mute áp cả hai.
+  - `audio_prebuffer_ms` 200 → 160 ms (giảm ~40 ms trễ; server đã có filler/catch-up).
+  - Tương thích ngược: firmware cũ bỏ qua VoiceFrame; server cũ vẫn dùng AudioFrame.
+- **Kiểm thử:** handsfree TTS P4: STT đúng, `latencyMs` ~1.48 s, `underrun=0`, `fill=61`, `gaps80=0`, cloud streaming `sttMs` xong trước/cùng lúc hết câu; P4 `loa từ chối 0 B`, `rơi hàng đợi 0`; phone stream 4,46 s; PTT và các luồng cũ giữ nguyên. Unit test cập nhật (chạy lại full sau).
 ## V2.9.359 (30/12/2026) — Giảm độ trễ TTS + đều âm lượng/mất âm + mic nhạy hơn
 
 - **Decode Opus trực tiếp bằng OpusScript (libopus WASM):** bỏ hẳn ffmpeg Ogg pipe cho stream TTS. Đo thực tế ffmpeg Ogg demuxer giữ ~8 packet (~389 ms) mới xuất PCM đầu tiên; OpusScript decode từng packet ngay khi cloud gửi (độ trễ ~0 ms, không spawn process). Encode mic handsfree cũng chuyển sang OpusScript realtime trong lúc nói (bỏ ~130 ms ffmpeg ở cuối câu).

@@ -327,10 +327,18 @@ export function sendFrameToDevice(dev: string, frame: Buffer, src: AudioSource =
  * Dung cho TTS cloud streaming cua Xiaozhi: nguoi goi tu nhip 20 ms va tu xu ly backpressure (khong bi half-duplex
  * cat 12 dB khi mic P4 nghe thay loa, khong bi FramePacer maxQueue 5 khung lam mat tieng).
  */
+/** Dat muc uu tien am thanh cho man (0 thuong, 1 dang hoi thoai, 2 dang phat TTS) — xem broadcaster.ts. */
+export function setPanelVoicePriority(dev: string, level: 0 | 1 | 2): void {
+  try { broadcaster.setVoicePriority(dev, level); } catch { /* */ }
+}
+
+const VOICE_FRAME_ENABLED = !/^(0|off|false|no)$/i.test((process.env.CCR_XZ_VOICE_FRAME ?? '').trim());
 export function sendRawPcmToPanel(dev: string, monoPcm: Buffer): boolean {
   if (!dev || !monoPcm?.length) return false;
   const wire = speakerWire(dev, monoPcm);
-  return sendPanelAudio(dev, wire, 'speaker');
+  // VoiceFrame=14 (kenh mixer voice rieng khong ducking, firmware >= fw-2026-12-30-voice). Rollback firmware cu:
+  // dat option xiaozhi_voice_frame: false (env CCR_XZ_VOICE_FRAME=0) -> gui AudioFrame=7 nhu truoc.
+  return sendPanelAudio(dev, wire, 'speaker', VOICE_FRAME_ENABLED);
 }
 
 /**

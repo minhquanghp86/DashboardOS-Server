@@ -1,5 +1,5 @@
 name: "Dashboard OS Server"
-version: "2.9.359"
+version: "2.9.360"
 slug: "remote_webview_server"
 # (02/10/2026) Anh dung san tren ghcr (CI tag = version). Truoc day addon build tai may HA tu build.yaml + Dockerfile,
 # va Supervisor xuat ca anh Docker (~1,1 GB sau nen) vao moi ban sao luu; anh keo ve thi khong. build.yaml/Dockerfile
@@ -109,6 +109,9 @@ options:
   # Da chan duoc vong lap nen AGC duoc phep to hon: muc nham -14 dBFS, gain toi da +24 dB (truoc la -16 / +12).
   # false = tat han de A/B tren cung mot cuoc goi (AGC tro ve -16 dBFS / +12 dB).
   call_halfduplex: true
+  # (30/12/2026) VoiceFrame=14 cho Xiaozhi (kenh mixer voice rieng khong bi ducking; firmware >= fw-2026-12-30-voice).
+  # false = gui AudioFrame=7 nhu cu de tuong thich firmware cu khi rollback.
+  xiaozhi_voice_frame: true
   # (23/09/2026) /pw-data KHONG nam trong volume ben cua addon — mat het khi
   # container tao lai (moi lan update). /data la thu muc rieng cua addon nay
   # do Supervisor tu cap, LUON ben qua update/restart.
@@ -145,4 +148,5 @@ schema:
   call_rate8k: "bool?"
   # (13/12/2026) HALF-DUPLEX chong RU (src/audioDuplex.ts) — bat/tat duoc tren giao dien Cau hinh.
   call_halfduplex: "bool?"
+  xiaozhi_voice_frame: "bool?"
   user_data_dir: str

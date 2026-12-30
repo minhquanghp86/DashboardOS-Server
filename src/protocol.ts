@@ -63,6 +63,8 @@ export enum MsgType {
   DeviceEvent = 12,
   /** (14/10/2026) INTERCOM: thiet bi -> server, [type][ver][seq u16le] + PCM s16le mono 16 kHz (mic da khu vong, khi dang goi). */
   MicFrame = 13,
+  /** (30/12/2026) Giong tro ly/TTS (Xiaozhi) — PCM 16k mono nhu AudioFrame, phat qua mixer voice rieng khong bi ducking. */
+  VoiceFrame = 14,
 }
 
 /** (14/10/2026) + Doorbell = 3: chuong cong (ESP32-S3) bao nut bam (value 1). */
@@ -197,13 +199,15 @@ export function buildSetDisplayURLPacket(url: string): Buffer {
 
 export const AUDIOFRAME_HEADER_BYTES = 2;
 
-export function buildAudioFramePacket(pcm: Buffer): Buffer {
+export function buildAudioFramePacket(pcm: Buffer, type: MsgType = MsgType.AudioFrame): Buffer {
   const buf = Buffer.alloc(AUDIOFRAME_HEADER_BYTES + pcm.length);
-  buf.writeUInt8(MsgType.AudioFrame, 0);
+  buf.writeUInt8(type, 0);
   buf.writeUInt8(PROTOCOL_VERSION, 1);
   pcm.copy(buf, AUDIOFRAME_HEADER_BYTES);
   return buf;
 }
+/** (30/12/2026) Goi giong tro ly (VoiceFrame) — cung dinh dang PCM, P4 phat qua kenh mixer rieng khong bi ducking. */
+export function buildVoiceFramePacket(pcm: Buffer): Buffer { return buildAudioFramePacket(pcm, MsgType.VoiceFrame); }
 
 export function buildTouchPacket(kind: TouchKind, x: number, y: number, pointerId = 0): Buffer {
   const buf = Buffer.alloc(TOUCH_BYTES);
