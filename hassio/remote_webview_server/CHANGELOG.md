@@ -1,3 +1,10 @@
+## V2.9.366 (31/12/2026) — Audio P4: tắt hẳn video khi thoại/TTS; khóa màn hình không còn burst 14 fps; chat dùng tile diff
+
+- **Audio P4 (`broadcaster.ts` + `deviceManager.ts`):** trong lúc `voicePriority > 0` (ptt/handsfree/TTS), **bỏ hoàn toàn khung video** (không decode/encode/gửi) thay vì vẫn gửi 1 khung 34–36 KB mỗi 2 s. Test thật 05:37Z (2.9.365) cho thấy ngay cả khung 34 KB thưa cũng làm P4 có **11 lần khoảng cách gói audio > 80 ms**; chặn hẳn giúp P4 chỉ giải mã PCM 20 ms → hết giật/mất âm. Sau khi hết thoại khung mới tự cập nhật.
+- **Khóa màn hình / ảnh (`deviceManager.ts`):** khi `saverOn` và không có chạm trong 2 s, giới hạn truyền khung **≤1 fps** (`CCR_SAVER_IDLE_MIN_INTERVAL_MS=1000`). Trước đây hiệu ứng ảnh flip 1,8 s làm Chrome gửi ~14 fps × 28–36 KB suốt ~5 s mỗi lần đổi ảnh (30 s/lần): ton dong 100–160 KB ngay lúc vừa mở khóa → lag. Có chạm/vuốt thì trả lại nhip bình thường để mở khóa mượt.
+- **Chat P4 (`deviceManager.ts`):** tắt đường tắt `passthrough` full-frame cho `xiaozhi.html`/`chat.html` → dùng **tile diff** (khi cuộn chỉ nửa trái thay đổi ~19 KB thay vì 28 KB full), nhip tối đa ~12,5 fps (80 ms), quality ≤28, high-water 96 KB.
+- **Kiểm thử:** test handsfree thật trên P4 với bản 2.9.365 (`maxPauseMs 600`): 2 lượt TTS dài 5,94 s / 4,04 s đều **fill=0, gaps80=0, underrun=0**; P4 `loa tu choi 0 B, roi hang doi 0`. Unit/typecheck/build + Playwright chờ xác nhận sau deploy.
+
 ## V2.9.365 (31/12/2026) — Chống lag khi vuốt chat + tự cuộn cuối + hết mất âm TTS Xiaozhi
 
 - **UI chat (`public/xiaozhi.html`):**

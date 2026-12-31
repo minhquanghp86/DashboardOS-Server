@@ -202,15 +202,10 @@ export class DeviceBroadcaster {
     if (!peers || peers.size === 0 || data.rects.length === 0) return;
     const prio = this._voicePriority.get(id) ?? 0;
     if (prio > 0) {
-      // (31/12/2026) P4 bao audio Xiaozhi giat/mat am: giam manh video khi dang thoai/TTS de WS khong xep frame JPEG
-      // lon truoc khung PCM 20 ms. Truoc day 140ms/8KB (thoai) va 300ms/4KB (TTS) van gay nghen WiFi/heap P4.
-      // Nay thoai ~1,3 fps (750ms, backlog <=2KB), TTS ~0,5 fps (2000ms, backlog <=512B) — uu tien tuyet doi audio.
-      const now = Date.now();
-      const minMs = prio >= 2 ? 2000 : 750;
-      const cap = prio >= 2 ? 512 : 2048;
-      const last = this._lastVideoSent.get(id) ?? 0;
-      if (now - last < minMs || this.backlogBytes(id) > cap) return;
-      this._lastVideoSent.set(id, now);
+      // (31/12/2026) P4 bao audio Xiaozhi giat/mat am: trong luc thoai/TTS KHONG gui khung video nao.
+      // Do that test 05:37Z: chi 1 khung 34-36 KB moi ~2 s cung lam P4 co 11 khoang cach goi am thanh > 80 ms
+      // (giai ma JPEG lon chiem CPU/WiFi tren P4) -> nghe giat/mat am. Tam dong video den khi het phien thoai.
+      return;
     }
 
     const packets = buildFramePackets(data.rects, data.encoding, frameId, data.isFullFrame, maxBytes,

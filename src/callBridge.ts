@@ -62,7 +62,7 @@ import { holdVoice, releaseVoice, sendPanelAudio, type AudioSource } from './aud
 import { subscribeLiveFrames } from './camProxy.js';
 import { isDoor, subscribeDoorFrames } from './door.js';
 import { isCallParty, isWebSource, subscribeWebFrames, videoAllowed, videoSourceOf } from './calls.js';
-import { broadcaster, connectedScreens } from './deviceManager.js';
+import { broadcaster, connectedScreens, refreshDeviceDisplayWhenIdle } from './deviceManager.js';
 import { isLanBrowser, isLoopback } from './requestOrigin.js';
 import { ControlField } from './protocol.js';
 
@@ -331,7 +331,12 @@ export function sendFrameToDevice(dev: string, frame: Buffer, src: AudioSource =
  */
 /** Dat muc uu tien am thanh cho man (0 thuong, 1 dang hoi thoai, 2 dang phat TTS) — xem broadcaster.ts. */
 export function setPanelVoicePriority(dev: string, level: 0 | 1 | 2): void {
-  try { broadcaster.setVoicePriority(dev, level); } catch { /* */ }
+  try {
+    const prev = broadcaster.getVoicePriority(dev);
+    broadcaster.setVoicePriority(dev, level);
+    // (31/12/2026) Trong luc thoai/TTS video bi bo hoan toan; khi ve 0 phai ve lai khung moi nhat de man khong ket UI cu.
+    if (prev > 0 && level === 0) refreshDeviceDisplayWhenIdle(dev);
+  } catch { /* */ }
 }
 
 const VOICE_FRAME_ENABLED = !/^(0|off|false|no)$/i.test((process.env.CCR_XZ_VOICE_FRAME ?? '').trim());
