@@ -833,6 +833,7 @@ export class XiaozhiService {
   }
   /** Mo luot cloud ngay khi bat dau noi; packet Opus duoc day song song khi nguoi dung dang noi. */
   private startStreamingTurn(l: HandsfreeSession): void {
+    if (l.turnStartedAt || l.turnStarting || l.cloudTurn) return;
     const gen = ++l.streamGen;
     l.turnStartedAt = Date.now();
     const wantStream = this.cfg.settings.autoRead && this.cfg.settings.playback === 'cloud';
@@ -898,6 +899,7 @@ export class XiaozhiService {
     l.preRoll = []; l.utter = []; l.speaking = false; l.silenceMs = 0; l.speechFrames = 0; l.voicedRun = 0;
     l.busy = false; l.busySince = 0; l.status = 'listening'; l.user = undefined; l.reply = undefined; l.firstAudioMs = undefined;
     l.streamErr = false; l.panelPcm = null; l.panelDecoder = null; l.turnStartError = null;
+    l.turnStartedAt = 0; l.turnFinalizeAt = 0; l.opusSent = 0; l.opusPackets = [];
     if (this.live === l) this.emitStatus();
   }
   private onHandsfreePcm(l: HandsfreeSession, pcm: Buffer): void {
@@ -922,7 +924,7 @@ export class XiaozhiService {
         l.preRoll.push(frame); if (l.preRoll.length > 15) l.preRoll.shift();
         continue;
       }
-      const thr = Math.max(250, l.noiseDrms * 1.10);
+      const thr = Math.max(300, l.noiseDrms * 1.10);
       const voiced = l.speaking ? drms >= thr * 0.70 : drms >= thr;
       if (!l.speaking) {
         if (!voiced) {
@@ -940,17 +942,24 @@ export class XiaozhiService {
             l.normalizer = new MicPcmNormalizer({ noiseRms: l.noiseRms });
             l.encoder = new PcmOpusEncoder({ sampleRate: 16000, frameMs: 60, bitrate: 24_000 });
             l.opusPackets = []; l.opusSent = 0;
-            this.startStreamingTurn(l);
+            // Khong mo cloud turn ngay o 2 khung dau: doi du 4 khung co tieng (~80ms) de tranh mo turn tren
+            // tieng dong/tieng ho nga. Van encode preRoll + cac khung tiep theo vao hang doi; khi du 4 khung
+            // moi beginTurn va flush toan bo packet da co (streaming nhu cu).
             try { for (const f of l.utter) this.encodeMicFrame(l, f); } catch { this.resetEncoding(l); }
           }
         }
       } else {
         l.utter.push(frame);
         try { this.encodeMicFrame(l, frame); } catch { this.resetEncoding(l); }
-        if (voiced) { l.speechFrames++; l.silenceMs = 0; l.lastVoiceAt = Date.now(); }
-        else l.silenceMs += 20;
+        if (voiced) {
+          l.speechFrames++; l.silenceMs = 0; l.lastVoiceAt = Date.now();
+          if (!l.turnStartedAt && l.speechFrames >= 4) this.startStreamingTurn(l);
+        } else l.silenceMs += 20;
         const durMs = Math.round(l.utter.length * 20);
-        if ((l.silenceMs >= 280 && l.speechFrames >= 4) || durMs >= 15_000) this.finalizeUtterance(l);
+        if (l.silenceMs >= 280) {
+          if (l.speechFrames >= 4) this.finalizeUtterance(l);
+          else this.cancelStreamingTurn(l); // tieng dong ngan <4 khung: huy, khong mo cloud turn/khong cho timeout
+        } else if (durMs >= 15_000) this.finalizeUtterance(l);
       }
     }
   }

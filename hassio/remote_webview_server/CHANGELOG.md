@@ -1,3 +1,9 @@
+## V2.9.361 (31/12/2026) — Chống kích hoạt nhầm buổi đêm (VAD false-trigger + wake cutoff)
+
+- **Điều tra:** sau deploy tối 30/12 đến 07:05 31/12 có **4 lần mở Trợ lý Xiaozhi** (06:28, 06:31, 06:42, 07:00 VN), đều do model `Alo Bống` (không có log `[voice]` của `Ê cu`); 2 lần không có giọng nói (06:28, 07:00) treo cloud tới timeout 45 s, 2 lần bắt câu ngắn nền ("Câu hỏi thứ nhất", "Nhưng mà bắt buộc", "Đúng vậy, anh em ơi"). Nguyên nhân: cutoff dùng chung 0.9 trong khi manifest `Alo Bống` khuyến nghị **0.98** (và `Ê cu` 0.95).
+- **Firmware (fw-2026-12-31-wake-tune, build 2026-12-31 00:08:31 UTC):** tách **2 ngưỡng** trên HA: `Ngưỡng đánh thức` (0.95 cho Okay Nabu/Hey Jarvis/Ê cu) và **`Ngưỡng đánh thức Alo Bống`** (0.98 theo manifest); `apply_wake_word` đặt cutoff riêng và log cả hai; backup `p4-fw-2026-12-31-wake-tune.ota.bin` + YAML `.bak-20261231-wake-tune`.
+- **Server VAD:** nâng nền tối thiểu `max(300, noiseDrms*1.10)`; **trì hoãn mở cloud turn đến khi có ≥4 khung có tiếng** (tránh mở cloud trên tiếng ho/động 40 ms); nếu im lặng 280 ms mà <4 khung tiếng thì **huỷ utterance** thay vì chờ 15 s rồi gửi 15 s tiếng nền làm cloud timeout 45 s.
+- **Kiểm:** P4 config/log xác nhận 2 ngưỡng; handsfree nói bình thường ở 30% volume vẫn nhận đúng, `latencyMs` ~1,5 s, `underrun=0`; im lặng không mở cloud/timeout. Unit 81 file/817+ PASS; deploy production 2.9.361; rollback 2.9.360.
 ## V2.9.360 (30/12/2026) — Trải nghiệm thời gian thực, ổn định & ưu tiên giọng nói
 
 - **SSE `/xz/events` + UI thời gian thực:** đẩy `snapshot/status/stt/sentence/turn/audio_start/audio_end/error/metrics/clear`; UI `xiaozhi.html` bỏ poll 1 s (còn backup 5 s), hiển thị câu trả lời **từng câu** ngay khi cloud trả, orb/trạng thái tức thì; nút dừng/tap orb **ngắt lời** giữ phiên handsfree (đo trở lại listening ~104 ms); rung/nhẹ trên điện thoại.
