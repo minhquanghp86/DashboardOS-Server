@@ -1,3 +1,7 @@
+## V2.9.381 (31/12/2026) — Hạ JPEG Chrome video P4 Wi-Fi về q12
+
+- Chrome capture trực tiếp 512×300 ở q25 cho khung 13,5 KB (Big Buck Bunny) → nhịp động ~142 ms (~7 fps). Hạ mặc định **q12** (env `CCR_P4_VIDEO_CHROME_QUALITY`) để khung ~6–8 KB, nhịp ~60–80 ms (12–15 fps, trần everyNthFrame=2 ~15 fps), tổng video+tiếng ~100–110 KB/s dưới trần Wi-Fi P4.
+- **Kiểm thử:** đo lại YouTube / IPTV / YouTube TV.
 ## V2.9.380 (31/12/2026) — P4 Wi-Fi: Chrome capture trực tiếp 512×300 cho video + everyNthFrame 2
 
 - **CPU server 199% (2 core) khi YouTube/YouTube TV** do Chrome encode 1024×600 30 fps + server sharp decode/resize/encode từng khung. Sửa:
