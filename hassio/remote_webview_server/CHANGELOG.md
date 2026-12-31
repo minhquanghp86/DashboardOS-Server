@@ -1,3 +1,9 @@
+## V2.9.372 (31/12/2026) — Ghim adaptive UI nhe q22/10fps + chan doan audio tam
+
+- **`deviceManager.ts`:** voi `isLightUiPage` (mọi UI P4 1024×600 trừ tab video/camera/call) ghim cứng quality q22 + nhịp 100 ms trong `decideAdaptive` (minQuality=maxQuality=22, maxBacklog 49 KB, probeFloorTtl 20 s, networkQualityFirst), khởi tạo lại state khi đổi tab nặng↔nhẹ; bỏ việc cap ngoài gây log "tăng quality lên 32" mỗi 5 s và `appliedMinFrameIntervalMs=33` sai. High-water riêng UI P4 80 KB (chat giữ 64 KB) để giảm drop thoáng qua lúc khoá/mở màn hình.
+- **`xiaozhi.ts`:** thêm `POST /xz/debug/play?dev=...` (body raw PCM 16k mono → `sendRawPcmToPanel` VoiceFrame 20 ms/khung, không announcement/call) và `POST /xz/debug/stream?dev=...` (test `PanelPcmStream`, query `gapEvery/gapMs` tạo jitter) — dùng kiểm thử thật, sẽ gỡ trước bản cuối.
+- **Kiểm thử:** typecheck/build PASS; test thực tế trên P4 (wake/AEC/âm lượng 20%) và đo lại.
+
 ## V2.9.371 (31/12/2026) — Giao diện P4 thống nhất nhẹ + giữ đệm audio Xiaozhi
 
 - **`deviceManager.ts`:** mở hồ sơ nhẹ (`isLightUiPage`) từ `xiaozhi.html`/`chat.html` sang **mọi trang UI P4 1024×600** trừ tab nặng (youtube/yttv/iptv/media/music/tiktok/vtvgo/phim/camera/call/chuông): tile diff **q22**, ~10 fps (100 ms), high-water **64 KB**, tắt passthrough full-frame, adaptive cap q22. Trang Home HA/Shell trước đây 30 fps × 28 KB (~840 KB/s) gây tồn đọng 130–190 KB, heap P4 19 KB, `i2s_audio.microphone took 60 ms` → wake trượt/UI lag.

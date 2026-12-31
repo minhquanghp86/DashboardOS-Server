@@ -504,6 +504,7 @@ const CHAT_HIGH_WATER_BYTES = Math.max(32_768, parseInt(process.env.CCR_CHAT_HIG
 // high-water 64 KB. Ngan sach ~170-190 KB/s, duoi bang thong WiFi P4 ~200 KB/s.
 const P4_UI_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_UI_MIN_INTERVAL_MS ?? '100', 10) || 100);
 const P4_UI_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_UI_JPEG_QUALITY ?? '22', 10) || 22));
+const P4_UI_HIGH_WATER_BYTES = Math.max(32_768, parseInt(process.env.CCR_P4_UI_HIGH_WATER ?? '81920', 10) || 81920);
 const P4_HEAVY_KINDS = new Set(['youtube', 'yttv', 'iptv', 'media', 'music', 'tiktok', 'vtvgo', 'phim', 'camera', 'call', '__doorbell', 'doorbell']);
 // (31/12/2026) Man hinh khoa/chuyen anh 13-14 fps (hieu ung flip 1,8 s) lam P4 ton dong 100-160 KB MOI 30 s ca khi idle,
 // xong ngay luc nguoi dung vua vuot mo khoa la den lag. Khi dang man hinh khoa/cho va khong cham (khong tuong tac) chi
@@ -525,6 +526,9 @@ function lightUiIntervalMs(dev: DeviceSession): number {
 }
 function lightUiJpegQuality(dev: DeviceSession): number {
   return isChatLikePage(dev) ? CHAT_JPEG_QUALITY : P4_UI_JPEG_QUALITY;
+}
+function lightUiHighWater(dev: DeviceSession): number {
+  return isChatLikePage(dev) ? CHAT_HIGH_WATER_BYTES : P4_UI_HIGH_WATER_BYTES;
 }
 
 // (17/09/2026) KHOI DONG THAN TRONG.
@@ -3138,7 +3142,7 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
         const back = broadcaster.backlogBytes(dev.deviceId);
         const baseIv = lightUiIntervalMs(dev);
         effInterval = Math.max(effInterval, baseIv);
-        if (back > CHAT_HIGH_WATER_BYTES * 0.8) effInterval = Math.max(effInterval, baseIv * 2);
+        if (back > lightUiHighWater(dev) * 0.8) effInterval = Math.max(effInterval, baseIv * 2);
       }
       if (dev.saverOn && !interacting) {
         effInterval = Math.max(effInterval, SAVER_IDLE_MIN_INTERVAL_MS);
@@ -3670,7 +3674,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       // đường truyền 2,4 GHz có mất gói/spike; adaptive cũng thấy tồn đọng sớm hơn (maxBacklogBytes 128 KB).
       const isWifiDev = dev.sb?.nw?.k === 'wifi';
       const highWater = isLightUiPage(dev)
-        ? Math.min(tuning().wsHighWaterBytes ?? CHAT_HIGH_WATER_BYTES, CHAT_HIGH_WATER_BYTES)
+        ? Math.min(tuning().wsHighWaterBytes ?? lightUiHighWater(dev), lightUiHighWater(dev))
         : (tuning().wsHighWaterBytes ?? (isWifiDev ? 131_072 : WS_HIGH_WATER_BYTES));
       // (01/10/2026) NGHEN -> NUA DO PHAN GIAI (chi thiet bi half=1: P4). Do that 01/10 sang: YouTube thuong khung day du
       // ~42 KB, WiFi P4 yeu di -> ton dong 200 -> 934 KB, ping P4 2 s, WebSocket roi/noi lai, dung hinh ~40 s moi lan.
@@ -4389,12 +4393,23 @@ export function runAdaptiveTick(): void {
     // de adaptive duoc phep ha q25-30 khi 2,4 GHz nghen roi tu nang lai dung muc da chon khi duong truyen khoe.
     const isWifiAdaptive = device.sb?.nw?.k === 'wifi' && device.cfg.fbBands;
     const qualityCap = isWifiAdaptive ? (device.qualityOverride ?? device.cfg.jpegQuality) : device.cfg.jpegQuality;
+    // (31/12/2026) Giao dien nhe P4 (chat + UI 1024x600): ghI CUNG quality q22 va nhip 100 ms trong bo dieu tiet
+    // (truoc day ep o ngoai khien adaptive moi 5 s lai doi "tang quality len 32" roi bi cap lai -> log nhieu,
+    // appliedMinFrameIntervalMs bao 33ms sai thuc te). Khi tab doi nang<->nhe thi khoi tao lai state.
+    const lightUi = isLightUiPage(device);
+    const lightQ = lightUi ? lightUiJpegQuality(device) : 0;
+    const lightIv = lightUi ? lightUiIntervalMs(device) : 0;
+    const debugDev = device as unknown as Record<string, unknown>;
+    const pageMode = lightUi ? 'light' : 'normal';
     let st = adaptiveStates.get(m.id);
-    if (!st) {
-      st = initialAdaptiveState(qualityCap, device.cfg.minFrameInterval, now);
+    if (!st || debugDev.__adaptivePageMode !== pageMode) {
+      debugDev.__adaptivePageMode = pageMode;
+      const q0 = lightUi ? lightQ : qualityCap;
+      const iv0 = lightUi ? lightIv : device.cfg.minFrameInterval;
+      st = initialAdaptiveState(q0, iv0, now);
       // Bat dau o muc an toan, nhung baseIntervalMs giu nguyen tran thiet bi
       // yeu cau -> nhanh hoi phuc van co duong rut ve tran do.
-      st.minFrameIntervalMs = device.tunedMinFrameIntervalMs ?? st.minFrameIntervalMs;
+      st.minFrameIntervalMs = lightUi ? iv0 : (device.tunedMinFrameIntervalMs ?? st.minFrameIntervalMs);
       adaptiveStates.set(m.id, st);
     }
     // (25/09/2026) Thiet bi giai ma thang vao framebuffer (?fb=1, P4): nhan va giai ma chay SONG SONG, khung day du
@@ -4425,6 +4440,11 @@ export function runAdaptiveTick(): void {
     const cfgA = {
       ...DEFAULT_ADAPTIVE_CFG, maxQuality: qualityCap,
       ...(pinQuality ? { minQuality: device.cfg.jpegQuality } : {}), ...fbProfile, ...wifiProfile,
+      ...(lightUi ? {
+        minQuality: lightQ, maxQuality: lightQ,
+        maxBacklogBytes: Math.min(tuning().maxBacklogBytes ?? 49_152, 49_152),
+        probeFloorTtlMs: 20_000, networkQualityFirst: true,
+      } : {}),
       // (26/10/2026) Panel nho: tran nhi 100 ms (>=10 fps). Bo dieu chinh dang ghim 150-200 ms du decode chi 55 ms,
       // trong khi link chi ~80 KB/s -> phi 2-3 lan nang luc. Giu 100 ms de con du dia cho nghen bat ngo.
       ...(pinQuality ? { maxIntervalMs: 100 } : {}),
@@ -4482,14 +4502,12 @@ export function runAdaptiveTick(): void {
       now
     );
     device.backlogSkipPeak = 0;
-    if (isLightUiPage(device)) {
-      // (31/12/2026) Giao dien nhe P4 (chat + UI 1024x600): tile diff chi can q<=22; khong de adaptive keo len 35-40.
-      const cq = Math.min(res.state.quality, lightUiJpegQuality(device));
-      if (cq !== res.state.quality) {
-        res.state = { ...res.state, quality: cq };
-        res.changed = true;
-        res.reason = `${isChatLikePage(device) ? 'chat' : 'ui'} q${cq} (${res.reason})`;
-      }
+    if (lightUi) {
+      // Clamp an toan (cfg da ghim min=max=lightQ, giu lai de phong tuning/decideAdaptive khac).
+      const cq = Math.min(res.state.quality, lightQ);
+      if (cq !== res.state.quality) { res.state = { ...res.state, quality: cq }; res.changed = true; }
+      const prefix = isChatLikePage(device) ? 'chat' : 'ui';
+      res.reason = `${prefix} q${res.state.quality} (${res.reason})`;
     }
     // (26/10/2026) Panel nho: nang chat luong NGAY trong state (bo dieu chinh khoi tao o san 40 va chi ha duoc,
     // khong tu len vi khong co mau decode) -> Youtube van mo du YAML dat q65.
