@@ -522,7 +522,7 @@ const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_
 const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '95000', 10) || 95000);
 const P4_VIDEO_JPEG_QUALITY = Math.max(12, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '16', 10) || 16));
 // (31/12/2026) Chat luong JPEG Chrome khi chinh Chrome capture nua 512x300 cho video P4 (bo sharp resize tren server).
-const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '12', 10) || 12));
+const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '10', 10) || 10));
 const P4_LOW_BW_HIGH_WATER = Math.max(32_768, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '65536', 10) || 65536);
 const P4_VIDEO_KINDS = new Set(['youtube','yttv','iptv','media','music','tiktok','vtvgo','phim','video']);
 const P4_HEAVY_KINDS = new Set([...P4_VIDEO_KINDS, 'camera','cams','call','__doorbell','doorbell']);
@@ -545,9 +545,11 @@ function p4VideoChromeQuality(): number {
 function p4VideoTargetBps(): number {
   return Math.max(50_000, Math.min(130_000, tuning().p4VideoTargetBps ?? P4_VIDEO_TARGET_BPS));
 }
+const P4_VIDEO_CAPTURE_WIDTH = Math.max(256, Math.min(512, parseInt(process.env.CCR_P4_VIDEO_CAPTURE_WIDTH ?? '384', 10) || 384));
 function p4VideoCaptureWidth(dev: DeviceSession): number {
   const max = Math.ceil(dev.cfg.width / 2);
-  return Math.max(256, Math.min(max, Math.round(tuning().p4VideoCaptureWidth ?? max)));
+  const def = Math.min(max, P4_VIDEO_CAPTURE_WIDTH);
+  return Math.max(Math.min(256, max), Math.min(max, Math.round(tuning().p4VideoCaptureWidth ?? def)));
 }
 function p4ScreencastDims(dev: DeviceSession, tab: Tab): { maxWidth: number; maxHeight: number } {
   if (isP4VideoTab(dev, tab)) {

@@ -1,3 +1,11 @@
+## V2.9.385 (31/12/2026) — Chốt mặc định video P4 Wi-Fi: capture 384×225, q10, ngân sách 95 KB/s
+
+- A/B đo thật trên P4 (YouTube Big Buck Bunny, 30 s):
+  - 512×300 q8: 13,7 fps, video 89,5 KB/s, JPEG ~6,5 KB, audio max gap 182–234 ms.
+  - **384×225 q10: 15,0 fps, video 76,1 KB/s, JPEG ~5,5 KB, audio max gap 178 ms, 0 khung bỏ, backlog 0, 0 `loa tu choi` (chỉ 640 B lúc đổi cấu hình).**
+  - 384×225 q8: 15,0 fps, video 62,9 KB/s, JPEG ~4,3 KB, audio max gap 225 ms.
+- Chọn mặc định **`p4VideoCaptureWidth=384`, `p4VideoChromeQuality=10`, `p4VideoTargetBps=95000`**: đạt trần 15 fps (`everyNthFrame=2`), hình nét hơn q8, tổng video+tiếng ~108 KB/s còn dư ~30% so với trần Wi-Fi P4 (~156 KB/s). Vẫn tinh chỉnh nóng qua `/data/rwv-tuning.json`.
+- Env mới `CCR_P4_VIDEO_CAPTURE_WIDTH` (mặc định 384).
 ## V2.9.384 (31/12/2026) — Áp dụng live tuning video P4 ngay trên đường gửi trực tiếp
 
 - Đo 2.9.383 (file tuning cũ q8/512×300 tồn trong /data): **13,7 fps, 89,5 KB/s, 0 khung bỏ, backlog 0**, `loa tu choi 0 B`, max gap audio 182–234 ms.
