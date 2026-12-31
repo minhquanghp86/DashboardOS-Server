@@ -3795,7 +3795,6 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       // duong truyen nghen, dieu tiet xuong 2,5 fps; ap cung chinh sach khung qua to -> nua do phan giai nhu YouTube TV.
       const activeKind = dev.tabs.get(dev.activeTabKey)?.kind;
       // Tat rieng cho IPTV (do A/B 07/10 khi mang P4 da khoe): /data/rwv-tuning.json {"iptvHalf": false} — nong, khong khoi dong lai.
-      const p4WeakVideo = isP4WeakWifi(dev) && isP4VideoPage(dev);
       const tvTab = YT_TV_HALF_MAX_H > 0 && (activeKind === 'yttv' || (activeKind === 'iptv' && tuning().iptvHalf !== false));
       const halfProbe = dev.cfg.halfScale && (HALF_SCALE_VIDEO || p4WeakVideo || tvTab || dev.cfg.halfVideo || netHalf);
       // (30/09/2026) Them: khung day du QUA TO (> 2 lan goi) cung gui nua do phan giai. Do that: truyen YouTube TV nguon
