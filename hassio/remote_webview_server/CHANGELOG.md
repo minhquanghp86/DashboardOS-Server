@@ -1,3 +1,8 @@
+## V2.9.377 (31/12/2026) — Sửa P4 Wi-Fi kẹt nhịp khởi động 200 ms
+
+- **Nguyên nhân:** `tunedMinFrameIntervalMs` khởi tạo `SAFE_START_INTERVAL_MS=200`; với profile P4 Wi-Fi mới, adaptive khởi tạo state 50/66 ms nhưng không ghi đè `device.tunedMinFrameIntervalMs` (decideAdaptive không đổi nên không trả changed) → throttle vẫn dùng 200 ms = ~5 fps cho YouTube/IPTV.
+- **Sửa:** P4 1024×600 khởi động `tunedMinFrameIntervalMs = 66 ms`; khi vào mode `light`/`video` của P4 Wi-Fi gán ngay `device.tunedMinFrameIntervalMs = st.minFrameIntervalMs` (66 ms UI / 50 ms video + nhịp động theo kích thước khung).
+- **Kiểm thử:** deploy production, đo lại YouTube / IPTV / YouTube TV.
 ## V2.9.376 (31/12/2026) — Tăng fps UI/video P4 theo ngân sách byte động
 
 - **`deviceManager.ts`:** UI P4 Wi-Fi nâng trần lên **66 ms (~15 fps)** q22 tile diff; video P4 (nửa độ phân giải, q20) tính nhịp động theo kích thước khung: `interval = bytes_khung * 1000 / 120 KB/s`, kẹp **50–180 ms** (20 fps→5,5 fps tuỳ độ lớn), giữ tổng lưu lượng video ≤~120 KB/s để chừa băng thông camera/âm thanh. Adaptive khởi tạo đúng base interval cho mode ui/video (trước đây video bị kẹt base 200 ms từ SAFE_START → fps thấp).

@@ -3531,7 +3531,10 @@ async function ensureDeviceAsyncInner(id: string, cfg: DeviceConfig): Promise<De
     processor, selfTestRunner: new SelfTestRunner(broadcaster),
     pendingB64: undefined, throttleTimer: undefined, lastProcessedMs: undefined,
     lastBacklogLogMs: undefined,
-    tunedMinFrameIntervalMs: Math.max(cfg.minFrameInterval, SAFE_START_INTERVAL_MS),
+    // (31/12/2026) P4 1024x600: khởi động 66 ms thay vì 200 ms (SAFE_START quá chậm cho video/UI Wi-Fi yếu).
+    tunedMinFrameIntervalMs: (cfg.width === 1024 && cfg.height === 600)
+      ? Math.max(cfg.minFrameInterval, P4_UI_MIN_INTERVAL_MS)
+      : Math.max(cfg.minFrameInterval, SAFE_START_INTERVAL_MS),
     // (21/10/2026) Nho chat luong nguoi dung da dat (luu trong /data/rwv-panel-prefs.json).
     qualityOverride: panelPrefs.qualityPct(id) || undefined,   // 0 = tu dong
     lastInputMs: undefined,
@@ -4351,6 +4354,7 @@ export function runAdaptiveTick(): void {
       const iv0 = p4Light ? P4_UI_MIN_INTERVAL_MS : p4Mode === 'video' ? P4_VIDEO_MIN_INTERVAL_MS : device.cfg.minFrameInterval;
       st = initialAdaptiveState(q0, iv0, now);
       st.minFrameIntervalMs = p4Mode === 'normal' ? (device.tunedMinFrameIntervalMs ?? st.minFrameIntervalMs) : iv0;
+      if (p4Mode !== 'normal') device.tunedMinFrameIntervalMs = st.minFrameIntervalMs;
       adaptiveStates.set(m.id, st);
     }
     // (25/09/2026) Thiet bi giai ma thang vao framebuffer (?fb=1, P4): nhan va giai ma chay SONG SONG, khung day du
