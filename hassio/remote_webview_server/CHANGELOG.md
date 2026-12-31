@@ -1,3 +1,8 @@
+## V2.9.379 (31/12/2026) — Giảm ngân sách video P4 để hết nghẽn/trễ tiếng YouTube
+
+- **Nguyên nhân:** tổng lưu lượng YouTube = video (ngân sách 110 KB/s) + tiếng Chrome 32 KB/s + camera ~5 KB/s ≈ 147–150 KB/s, sát trần Wi-Fi P4 (~156 KB/s) → backlog 70–85 KB, rớt khung, audio-diag P4 `46 khoảng >80 ms`, `loa tu choi 13.760 B`.
+- **Sửa:** ngân sách video P4 giảm **95 KB/s**, chất lượng nửa khung mặc định **q16** (sàn q14 riêng P4 Wi-Fi, hệ số 1/0,78/0,6), giữ nhịp động `bytes_khung*1000/95KB`, kẹp 50–180 ms. Tổng dự kiến video ~95 + tiếng 32 + camera 5 = 132 KB/s, chừa ~24 KB/s cho burst WiFi.
+- **Kiểm thử:** đo lại YouTube/IPTV/YouTube TV và audio-diag P4.
 ## V2.9.378 (31/12/2026) — Chống khung full-frame làm nét xen giữa video; tinh chỉnh ngân sách P4
 
 - **`scheduleSharpRefresh()`:** video P4 vẫn đang `mediaPlaying` thì KHÔNG ép gửi khung full 1024×600 sau 700 ms (trước đây xen khung nét 30–40 KB giữa video làm rớt fps, tăng byte, tốn WiFi); chỉ gửi khung nét khi video dừng/tạm dừng.

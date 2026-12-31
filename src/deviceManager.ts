@@ -502,8 +502,8 @@ const P4_UI_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_UI_MIN_IN
 const P4_UI_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_UI_JPEG_QUALITY ?? '22', 10) || 22));
 const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_MIN_INTERVAL_MS ?? '50', 10) || 50);
 // (31/12/2026) Ngan sach byte/giay cho video P4 Wi-Fi: nhip = bytes/khung * 1000 / ngan sach (ke ca camera/audio).
-const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '110000', 10) || 110000);
-const P4_VIDEO_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '18', 10) || 18));
+const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '95000', 10) || 95000);
+const P4_VIDEO_JPEG_QUALITY = Math.max(12, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '16', 10) || 16));
 const P4_LOW_BW_HIGH_WATER = Math.max(32_768, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '65536', 10) || 65536);
 const P4_VIDEO_KINDS = new Set(['youtube','yttv','iptv','media','music','tiktok','vtvgo','phim','video']);
 const P4_HEAVY_KINDS = new Set([...P4_VIDEO_KINDS, 'camera','cams','call','__doorbell','doorbell']);
@@ -3827,8 +3827,9 @@ async function flushPending(dev: DeviceSession): Promise<void> {
         // va thoi gian giai ma; bo dieu tiet van tu do ha/giu chat luong cho khung TINH (UI).
         const videoQCap = tuning().videoQCap ?? (p4WeakVideo ? P4_VIDEO_JPEG_QUALITY : 40);
         const baseQ = Math.min(dev.processor.tuning.jpegQuality, videoQCap);
-        for (const factor of [1, 0.75, 0.55]) {
-          const q = Math.max(20, Math.round(baseQ * factor));
+        const minQ = p4WeakVideo ? 14 : 20;
+        for (const factor of [1, 0.78, 0.6]) {
+          const q = Math.max(minQ, Math.round(baseQ * factor));
           const b = await sharp(imgBuf).resize(halfW, halfH).jpeg({ quality: q, chromaSubsampling: '4:2:0' }).toBuffer();
           if (b.length <= capBytes) { halfJpeg = b; break; }
         }
