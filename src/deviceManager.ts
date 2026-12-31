@@ -492,10 +492,10 @@ const INTERACTION_BOOST_MS = Math.max(0,
 );
 // (31/12/2026) Trang chat text (xiaozhi.html / chat.html) tren P4: khong the phat 20-30 fps khung full 40 KB khi vuot
 // (vuot 0,8-1,2 MB/s > WiFi P4 ~0,7 MB/s -> ton dong, rot khung, cam giac lag). Dat ho so nhe rieng:
-// JPEG ~28 (khung ~28 KB, tile diff nửa trái ~19 KB), nhip tối đa ~12,5 fps (80 ms), bỏ interaction boost 33 ms,
+// JPEG ~22 (tile diff nửa trái ~18,5 KB), nhip tối đa ~10,5 fps (95 ms), bỏ interaction boost 33 ms,
 // high-water 96 KB, tắt passthrough full-frame cho trang chat.
-const CHAT_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_CHAT_MIN_INTERVAL_MS ?? '80', 10) || 80);
-const CHAT_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_CHAT_JPEG_QUALITY ?? '28', 10) || 28));
+const CHAT_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_CHAT_MIN_INTERVAL_MS ?? '95', 10) || 95);
+const CHAT_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_CHAT_JPEG_QUALITY ?? '22', 10) || 22));
 const CHAT_HIGH_WATER_BYTES = Math.max(32_768, parseInt(process.env.CCR_CHAT_HIGH_WATER ?? '98304', 10) || 98304);
 // (31/12/2026) Man hinh khoa/chuyen anh 13-14 fps (hieu ung flip 1,8 s) lam P4 ton dong 100-160 KB MOI 30 s ca khi idle,
 // xong ngay luc nguoi dung vua vuot mo khoa la den lag. Khi dang man hinh khoa/cho va khong cham (khong tuong tac) chi

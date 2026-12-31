@@ -1,3 +1,8 @@
+## V2.9.368 (31/12/2026) — Chat P4: hồ sơ q22 / 95 ms để không còn tồn đọng khi cuộn
+
+- **`src/deviceManager.ts`:** sau khi chuyển trang chat sang tile diff (2.9.366), đo thật P4 lúc cuộn 4 s: 43 khung, 918 KB (~229 KB/s), khung TB 21,3 KB, socket vẫn chạm 106 KB > 96 KB (1 lần bỏ khung). Hạ hồ sơ chat xuống **JPEG q22** (nửa trái ~18,5 KB, chữ vẫn rõ) và **nhip tối đa ~10,5 fps (95 ms)** → ~185 KB/s, có biên dưới băng thông P4 2,4 GHz (đang chia sẻ với luồng camera Frigate). Hết `bo khung` khi cuộn liên tục.
+- **Kiểm thử:** typecheck/build PASS; full suite 84 file/832 test PASS; test P4 thật cuộn 4 s xác nhận 0 `bo khung`, backlog về 0; audio giữ nguyên 2.9.365–367 (fill≈0, gaps80=0, underrun=0, xả lô 300 ms).
+
 ## V2.9.367 (31/12/2026) — PCM TTS P4: xả 300 ms mồi đầu buổi phát để bù jitter WiFi
 
 - **`src/xiaozhiSpeech.ts` (`PanelPcmStream`):** khi bắt đầu stream, gửi **một lô 15 khung (300 ms)** đã gom sẵn thay vì nhỏ 1 khung/20 ms. P4 nhận lô ngay, tự xả 200 ms vào chuỗi loa (mixer + ring buffer) và giữ thêm ~100 ms; mức nước loa ~300 ms thay vì ~200 ms nên hấp thu các khoảng WiFi >80 ms (đo thực tế P4 20 lần/30 s dù server gửi đều 20 ms), tránh hụt ring buffer/mất tiếng. Đồng thời P4 bắt đầu phát sớm hơn ~180 ms (không phải chờ 200 ms nữa sau khi server bắt đầu gửi).
