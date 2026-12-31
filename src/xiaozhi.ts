@@ -26,6 +26,7 @@ import { endCall, isInCall, onMicListener, setPanelVoicePriority, startCall } fr
 export const XZ_OTA_DEFAULT = 'https://api.tenclass.net/xiaozhi/ota/';
 export const MAX_VOICE_SEC = 60;
 export const MAX_AUDIO_BYTES = 3 * 1024 * 1024;
+export type HandsfreeSource = 'wake' | 'ui' | 'api';
 export const MAX_TEXT_VIEW = 2000;
 const DEV_RE = /^[\w.-]{1,64}$/;
 const AUDIO_ID_RE = /^[a-f0-9]{32}$/;
@@ -751,7 +752,7 @@ export class XiaozhiService {
     return { active: true, status: l.status, ...(l.user ? { user: l.user } : {}), ...(l.reply ? { reply: l.reply } : {}), dev: l.dev };
   }
   private stopSessionTimer(l: HandsfreeSession): void { clearInterval(l.timer); }
-  startHandsfree(dev: string): boolean {
+  startHandsfree(dev: string, source: HandsfreeSource = 'api'): boolean {
     if (!dev || !this.cfg.wsToken) return false;
     if (this.live) {
       if (this.live.dev === dev) return true;
@@ -780,7 +781,7 @@ export class XiaozhiService {
     }, 1000); l.timer.unref?.();
     l.unsub = onMicListener(dev, (pcm) => this.onHandsfreePcm(l, pcm));
     this.live = l;
-    console.log(`[xiaozhi] ${dev}: handsfree bat dau`);
+    console.log(`[xiaozhi] ${dev}: handsfree bat dau (source=${source})`);
     setPanelVoicePriority(dev, 1);
     this.emitStatus();
     void this.warmup();
@@ -1171,7 +1172,11 @@ export function handleXiaozhiApi(req: http.IncomingMessage, res: http.ServerResp
       const dev = String(body?.dev || q.get('dev') || '');
       if (act === 'start') {
         if (!DEV_RE.test(dev)) throw Object.assign(new Error('Thiếu dev hợp lệ'), { status: 400 });
-        if (!svc.startHandsfree(dev)) throw Object.assign(new Error('Không bật được hội thoại không nút (máy bận hoặc chưa kích hoạt).'), { status: 409 });
+        // (31/12/2026) Phan biet nguon mo phien: wake word (index hook), nut "Hoi thoai" tren trang xiaozhi.html (ui), hay API/script (api).
+        const srcBody = String(body?.source || '');
+        const ref = String(req.headers?.referer || req.headers?.origin || '');
+        const source: HandsfreeSource = srcBody === 'ui' || /xiaozhi\.html/i.test(ref) ? 'ui' : 'api';
+        if (!svc.startHandsfree(dev, source)) throw Object.assign(new Error('Không bật được hội thoại không nút (máy bận hoặc chưa kích hoạt).'), { status: 409 });
         return sendJson(res, 200, { ok: true });
       }
       if (act === 'stop') { svc.stopHandsfree('api'); return sendJson(res, 200, { ok: true }); }

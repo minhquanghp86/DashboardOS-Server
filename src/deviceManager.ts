@@ -2461,6 +2461,8 @@ export function onDeviceEvent(dev: DeviceSession, kind: number, value: number, t
   if (kind === DeviceEventKind.Voice) {
     if (text === 'xz_wake') {
       // (30/12/2026) GĐ5 Mức B: P4 vừa nghe "Alo Bống" — mở app Trợ lý Xiaozhi + bật phiên không nút (server dùng call mic).
+      // (31/12/2026) Log VO DIEU KIEN (truoc day chi thay qua [saver] khi man khoa): truy vet ro wake word vs nut UI/API.
+      console.log(`[xiaozhi] ${dev.deviceId}: nhan xz_wake tu firmware (wake word) -> mo app + handsfree`);
       noteActivity(dev, 'danh thuc xiaozhi');
       dev.locked = false; setSaver(dev, false); dev.lastTouchMs = Date.now();
       openApp(dev, 'xiaozhi').catch((e: unknown) => console.warn(`[xiaozhi] mo app loi:`, (e as Error).message));

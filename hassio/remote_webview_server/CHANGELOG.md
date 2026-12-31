@@ -1,3 +1,11 @@
+## V2.9.369 (31/12/2026) — Ghi log rõ nguồn mở Trợ lý Xiaozhi: wake word vs nút UI vs API
+
+- **`src/deviceManager.ts`:** khi nhận `DeviceEvent Voice text='xz_wake'` từ P4, luôn log `[xiaozhi] <dev>: nhan xz_wake tu firmware (wake word) -> mo app + handsfree` (trước đây chỉ thấy gián tiếp qua `[saver] mo khoa (danh thuc xiaozhi)` khi màn hình đang khóa → nếu màn hình mở sẵn sẽ không phân biệt được với bấm nút).
+- **`src/xiaozhi.ts`:** `startHandsfree(dev, source: 'wake'|'ui'|'api')`, log `handsfree bat dau (source=...)`. Route `POST /xz/handsfree` xác định `ui` nếu body `source='ui'` hoặc `Referer/Origin` chứa `xiaozhi.html`, còn lại `api`.
+- **`src/index.ts`:** wake hook gọi `startHandsfree(deviceId, 'wake')`.
+- **`public/xiaozhi.html`:** nút **Hội thoại** gửi kèm `source:'ui'`.
+- **Kiểm thử:** typecheck/build PASS, full suite 84 file/832 test PASS; sau deploy kiểm tra log `source=ui` và `source=api` bằng API start/stop ngắn.
+
 ## V2.9.368 (31/12/2026) — Chat P4: hồ sơ q22 / 95 ms để không còn tồn đọng khi cuộn
 
 - **`src/deviceManager.ts`:** sau khi chuyển trang chat sang tile diff (2.9.366), đo thật P4 lúc cuộn 4 s: 43 khung, 918 KB (~229 KB/s), khung TB 21,3 KB, socket vẫn chạm 106 KB > 96 KB (1 lần bỏ khung). Hạ hồ sơ chat xuống **JPEG q22** (nửa trái ~18,5 KB, chữ vẫn rõ) và **nhip tối đa ~10,5 fps (95 ms)** → ~185 KB/s, có biên dưới băng thông P4 2,4 GHz (đang chia sẻ với luồng camera Frigate). Hết `bo khung` khi cuộn liên tục.

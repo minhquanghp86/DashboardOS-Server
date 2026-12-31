@@ -689,7 +689,7 @@
       }).catch(function (e) { toast(e.message || 'Không kết thúc được', 3500); updateVoiceUi(); });
     } else {
       if (S.recording || S.processing) { updateVoiceUi(); return; }
-      api('handsfree', { body: { action: 'start', dev: DEV } }).then(function () {
+      api('handsfree', { body: { action: 'start', dev: DEV, source: 'ui' } }).then(function () {
         S.live = { active: true, status: 'listening', dev: DEV }; S.liveWas = true; updateVoiceUi(); pollState();
       }).catch(function (e) { toast(e.message || 'Không bật được hội thoại', 3800); updateVoiceUi(); });
     }

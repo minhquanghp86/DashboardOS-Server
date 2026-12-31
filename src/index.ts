@@ -647,7 +647,7 @@ setChatHooks({
 });
 setNoticeArgHook((device, app, arg) => { if (app === 'chat') requestOpenConv(device, arg); else if (app === 'doorlog') requestOpenLog(device, arg); });
 // (30/12/2026) GĐ5: P4 bao wake 'Alo Bống' -> server mo phien hoi thoai khong nut (call mic + VAD + cloud).
-setXiaozhiWakeHook((deviceId) => { try { const ok = getXiaozhiService().startHandsfree(deviceId); if (!ok) console.warn(`[xiaozhi] ${deviceId}: khong bat duoc handsfree`); } catch (e) { console.warn(`[xiaozhi] ${deviceId}: handsfree loi: ${(e as Error).message}`); } });
+setXiaozhiWakeHook((deviceId) => { try { const ok = getXiaozhiService().startHandsfree(deviceId, 'wake'); if (!ok) console.warn(`[xiaozhi] ${deviceId}: khong bat duoc handsfree`); } catch (e) { console.warn(`[xiaozhi] ${deviceId}: handsfree loi: ${(e as Error).message}`); } });
 setXiaozhiUrlHook((deviceId, url) => { try { getXiaozhiService().onDeviceUrl(deviceId, url); } catch { /* */ } });
 setChatUnreadProvider(unreadForScreen);
 setFileManagerHooks({ mediaBusy: (device) => isMediaPlaying(device), screenName: (id) => screenNameOf(id) || id });
