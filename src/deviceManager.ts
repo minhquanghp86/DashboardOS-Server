@@ -335,6 +335,12 @@ function videoScreencastQuality(dev: DeviceSession, fps: number, nowMs: number):
   if (!tab || !tab.screencastOn || dev.cfg.rotation || PASSTHROUGH_MIN_FPS <= 0) return;
   // (27/10/2026) Nguoi dung dat chat luong -> ap cho MOI khung (ca tinh lan video), khong con nguong 128 KB.
   const effQ = effectiveJpegQuality(dev);
+  if (isChatLikePage(dev)) {
+    const chatQ = Math.min(effQ, CHAT_JPEG_QUALITY);
+    if (tab.scQuality !== chatQ && nowMs >= (dev.lowqBackoffUntil ?? 0)) setScreencastQuality(dev, tab, chatQ, 'chat nhe');
+    if (dev.lowqTimer) { clearTimeout(dev.lowqTimer); dev.lowqTimer = undefined; }
+    return;
+  }
   const base = dev.qualityOverride != null
     ? effQ
     : (dev.cfg.maxBytesPerMessage >= 131072 ? dev.cfg.jpegQuality : SCREENCAST_JPEG_QUALITY);
@@ -474,6 +480,17 @@ const HALF_AFTER_TOUCH_MS = Math.max(0, parseInt(process.env.HALF_AFTER_TOUCH_MS
 const INTERACTION_BOOST_MS = Math.max(0,
   parseInt(process.env.CCR_INTERACTION_BOOST_MS ?? '2000', 10) || 0
 );
+// (31/12/2026) Trang chat text (xiaozhi.html / chat.html) tren P4: khong the phat 20-30 fps khung full 40 KB khi vuot
+// (vuot 0,8-1,2 MB/s > WiFi P4 ~0,7 MB/s -> ton dong, rot khung, cam giac lag). Dat ho so nhe rieng:
+// JPEG ~28 (khung ~28 KB), nhip toi da ~14 fps (70 ms), bo interaction boost 33 ms, high-water 96 KB.
+const CHAT_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_CHAT_MIN_INTERVAL_MS ?? '70', 10) || 70);
+const CHAT_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_CHAT_JPEG_QUALITY ?? '28', 10) || 28));
+const CHAT_HIGH_WATER_BYTES = Math.max(32_768, parseInt(process.env.CCR_CHAT_HIGH_WATER ?? '98304', 10) || 98304);
+function isChatLikePage(dev: DeviceSession): boolean {
+  const tab = dev.tabs.get(dev.activeTabKey);
+  const u = tab?.url || dev.url || '';
+  return /\/(?:xiaozhi|chat)\.html(?:[?#]|$)/i.test(u);
+}
 
 // (17/09/2026) KHOI DONG THAN TRONG.
 //
@@ -3067,9 +3084,15 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
       const interacting = INTERACTION_BOOST_MS > 0
         && dev.lastInputMs != null
         && (now - dev.lastInputMs) < INTERACTION_BOOST_MS;
-      const effInterval = interacting
+      let effInterval = interacting
         ? dev.cfg.minFrameInterval
         : (dev.tunedMinFrameIntervalMs ?? dev.cfg.minFrameInterval);
+      if (isChatLikePage(dev)) {
+        // Khong boost 33 ms khi vuot chat: giu nhip ~14 fps on dinh; neu backlog cao thi ha ~7 fps de khoi nghen.
+        const back = broadcaster.backlogBytes(dev.deviceId);
+        effInterval = Math.max(effInterval, CHAT_MIN_INTERVAL_MS);
+        if (back > CHAT_HIGH_WATER_BYTES * 0.8) effInterval = Math.max(effInterval, CHAT_MIN_INTERVAL_MS * 2);
+      }
       const delay = Math.max(0, effInterval - (Number.isFinite(since) ? since : 0));
       dev.throttleTimer = setTimeout(() => flushPending(dev), delay);
     }
@@ -3584,7 +3607,9 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       // (17/12/2026) Wi-Fi P4: hạ trần tồn đọng gửi xuống 128 KB (LAN vẫn 192 KB) để bớt độ trễ xếp hàng khi
       // đường truyền 2,4 GHz có mất gói/spike; adaptive cũng thấy tồn đọng sớm hơn (maxBacklogBytes 128 KB).
       const isWifiDev = dev.sb?.nw?.k === 'wifi';
-      const highWater = tuning().wsHighWaterBytes ?? (isWifiDev ? 131_072 : WS_HIGH_WATER_BYTES);
+      const highWater = isChatLikePage(dev)
+        ? Math.min(tuning().wsHighWaterBytes ?? CHAT_HIGH_WATER_BYTES, CHAT_HIGH_WATER_BYTES)
+        : (tuning().wsHighWaterBytes ?? (isWifiDev ? 131_072 : WS_HIGH_WATER_BYTES));
       // (01/10/2026) NGHEN -> NUA DO PHAN GIAI (chi thiet bi half=1: P4). Do that 01/10 sang: YouTube thuong khung day du
       // ~42 KB, WiFi P4 yeu di -> ton dong 200 -> 934 KB, ping P4 2 s, WebSocket roi/noi lai, dung hinh ~40 s moi lan.
       // Ton dong qua NUA nguong bo khung -> gui khung nua (1/4 byte) toi NET_HALF_HOLD_MS sau lan nghen cuoi. Van chi ap

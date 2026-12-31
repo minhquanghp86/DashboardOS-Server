@@ -1,3 +1,15 @@
+## V2.9.365 (31/12/2026) — Chống lag khi vuốt chat + tự cuộn cuối + hết mất âm TTS Xiaozhi
+
+- **UI chat (`public/xiaozhi.html`):**
+  - `scrollHistEnd()` cuộn `#hist` xuống cuối ngay + `requestAnimationFrame` (2 nhịp) + sau 50 ms — sửa lỗi tin mới nhất không tự cuộn xuống cuối (đã test SSE `turn` thêm mới: `scrollTop` về đúng max).
+  - `updateVoiceUi()` cache chữ ký trạng thái — không thay lại SVG/DOM mỗi 5 s khi `pollState` chạy (bớt repaint vô ích trên P4).
+- **Server — hồ sơ nhẹ riêng cho trang chat (`deviceManager.ts`):** khi tab chứa `xiaozhi.html`/`chat.html`:
+  - Chrome screencast JPEG ~**28** (thay vì 40/90) → khung ~28 KB thay vì 35–44 KB;
+  - nhịp gửi tối đa ~**14 fps** (70 ms), **không boost 33 ms** khi vuốt (trước đây chạm/vuốt giữ `lastInputMs` → 30 fps full-frame 40 KB = ~1,2 MB/s > WiFi P4 → backlog >131 KB, rớt khung → lag);
+  - backlog ngưỡng **96 KB**, backlog cao thì giãn 140 ms.
+- **Audio Xiaozhi (`xiaozhiSpeech.ts`):** `TtsPcmProcessor` giữ khoảng lặng tự nhiên tối đa **600 ms** (trước 160 ms). Cloud TTS chèn pause 360–480 ms giữa các mệnh đề; nén về 160 ms làm playback đói PCM → server chèn `fill` 20 ms liên tục (log P4 05:15: `fill=25` = 0,5 s im lặng rải rác) → nghe giật/mất âm. Giữ pause tự nhiên giúp nhịp phát khớp nhịp cloud, `fill` về ~0; prebuffer 300 ms giữ nguyên.
+- **Kiểm thử:** typecheck/build PASS; UI Playwright 1024×600 + 390×844 + test SSE turn cuộn cuối PASS; unit TTS/UI/adaptive; test production sau deploy (đo `fillFrames/fill` thực tế + P4 raw `audio-diag`).
+
 ## V2.9.364 (31/12/2026) — Giao diện chat Xiaozhi 2 cột, nhẹ cho P4 (giảm lag khi vuốt)
 
 - **Nguyên nhân lag trên P4:** trang `xiaozhi.html` cũ dùng nhiều `backdrop-filter: blur`, `filter`, box-shadow/gradient lớn, animation vô hạn (orb, ring, sóng, chấm gõ, fadeUp mỗi tin) và `scroll-behavior: smooth`; Chrome phải vẽ lại toàn màn liên tục/gây frame diff lớn qua Wi‑Fi khi cuộn chat.

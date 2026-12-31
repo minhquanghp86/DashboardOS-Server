@@ -388,7 +388,7 @@
     state: null, recording: false, processing: false, phase: '', startPromise: null, wantStop: false, cancelWant: false,
     recTimer: 0, speakTimer: 0, media: null, recorder: null, chunks: [], phoneRec: false, phoneStream: null, phoneCancel: false,
     activeAudio: null, speakOn: true, live: null, liveWas: false, convSig: '', pollT: 0,
-    es: null, sseOpen: false, liveTurn: null, lastMetric: null, phonePlayer: null, phoneAbort: null, audioCtx: null, micTestBusy: false, prevLiveStatus: ''
+    es: null, sseOpen: false, liveTurn: null, lastMetric: null, phonePlayer: null, phoneAbort: null, audioCtx: null, micTestBusy: false, prevLiveStatus: '', voiceSig: '', convIconLive: null
   };
   function setPill(txt, cls) { $('pill').className = 'pill' + (cls ? ' ' + cls : ''); $('pillTxt').textContent = txt; }
   function modeOf() {
@@ -401,26 +401,39 @@
   var STATUS = { idle: function () { return 'Sẵn sàng'; }, listening: function () { return S.live && S.live.active ? 'Hội thoại đang nghe — nói tự nhiên' : 'Đang nghe…'; }, thinking: function () { return S.live && S.live.active ? 'Đang xử lý…' : 'Đang xử lý…'; }, speaking: function () { return S.live && S.live.active ? 'Đang trả lời…' : 'Đang trả lời…'; } };
   function updateVoiceUi() {
     var m = modeOf();
+    var live = S.live && S.live.active;
+    var enabled = S.state && S.state.state === 'ready';
+    var busy = S.processing || S.recording || live || !!(S.state && S.state.busy);
+    var pttOff = !S.state || S.state.state !== 'ready' || S.processing || live || !!(S.state && S.state.busy);
+    var convOff = !enabled || (!live && (S.recording || S.processing || !!(S.state && S.state.busy)));
+    var sig = [m, live ? S.live.status : '', busy ? 1 : 0, pttOff ? 1 : 0, convOff ? 1 : 0, enabled ? 1 : 0].join('|');
+    if (sig === S.voiceSig) return;
+    S.voiceSig = sig;
     $('orbWrap').dataset.mode = m;
     $('statusBox').dataset.mode = m;
     $('orbLabel').textContent = LABEL[m]();
     $('status').textContent = STATUS[m]();
-    var live = S.live && S.live.active;
     $('btnConv').classList.toggle('on', !!live);
     $('btnConv').setAttribute('aria-pressed', live ? 'true' : 'false');
     $('convLabel').textContent = live ? 'Kết thúc' : 'Hội thoại';
     $('convSub').textContent = live ? (S.live.status === 'listening' ? 'Đang nghe…' : S.live.status === 'thinking' ? 'Đang xử lý…' : 'Đang trả lời…') : 'Nói tự nhiên';
-    $('convIcon').replaceChildren(icon(live ? STOP : CHAT));
+    if (S.convIconLive !== live) { S.convIconLive = live; $('convIcon').replaceChildren(icon(live ? STOP : CHAT)); }
     if (!PHONE) {
-      var enabled = S.state && S.state.state === 'ready';
-      $('btnConv').disabled = !enabled || (!live && (S.recording || S.processing || !!(S.state && S.state.busy)));
+      $('btnConv').disabled = convOff;
       $('btnStop').hidden = !enabled;
     } else {
-      $('btnStop').hidden = !(S.state && S.state.state === 'ready');
+      $('btnStop').hidden = !enabled;
     }
-    var busy = S.processing || S.recording || live || !!(S.state && S.state.busy);
-    $('ptt').disabled = !S.state || S.state.state !== 'ready' || S.processing || live || !!(S.state && S.state.busy);
+    $('ptt').disabled = pttOff;
     $('ptt').setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
+  function scrollHistEnd() {
+    var box = $('hist');
+    if (!box) return;
+    var set = function () { box.scrollTop = box.scrollHeight; };
+    set();
+    if (window.requestAnimationFrame) requestAnimationFrame(function () { set(); requestAnimationFrame(set); });
+    setTimeout(set, 50);
   }
   function clearSpeakTimer() { if (S.speakTimer) { clearTimeout(S.speakTimer); S.speakTimer = 0; } }
   function beginProcessing() {
@@ -451,7 +464,7 @@
       w.append(chips); box.append(w); return;
     }
     turns.forEach(function (t) { appendTurn(t, true); });
-    box.scrollTop = box.scrollHeight;
+    scrollHistEnd();
   }
   function appendTurn(t, noScroll) {
     var box = $('hist'); var w = box.querySelector('.welcome'); if (w) w.remove();
@@ -470,7 +483,7 @@
       var bub = el('div', 'bubble'); var dots = el('span', 'types'); dots.append(el('i'), el('i'), el('i')); bub.append(dots);
       bm2.append(av2, bub); turn.append(bm2);
     }
-    box.append(turn); if (!noScroll) box.scrollTop = box.scrollHeight;
+    box.append(turn); if (!noScroll) scrollHistEnd();
   }
   function appendPending() {
     removePending();
@@ -478,7 +491,7 @@
     var row = el('div', 'turn'); row.id = 'pendingTurn';
     var bm = el('div', 'msg bot'); var av = el('div', 'avatar'); av.append(icon(MIC));
     var bubble = el('div', 'bubble'); var dots = el('span', 'types'); dots.append(el('i'), el('i'), el('i')); bubble.append(dots);
-    bm.append(av, bubble); row.append(bm); box.append(row); box.scrollTop = box.scrollHeight;
+    bm.append(av, bubble); row.append(bm); box.append(row); scrollHistEnd();
   }
   function removePending() { var n = $('pendingTurn'); if (n) n.remove(); }
   function removeLiveTurnEl() { var n = $('liveTurn'); if (n) n.remove(); }
@@ -496,7 +509,7 @@
     if (t.reply) { bub.textContent = t.reply; }
     else { var dots = el('span', 'types'); dots.append(el('i'), el('i'), el('i')); bub.append(dots); }
     bm.append(av, bub); row.append(bm);
-    box.scrollTop = box.scrollHeight;
+    scrollHistEnd();
   }
   function addServerTurn(t) {
     if (!t || !t.id) return;

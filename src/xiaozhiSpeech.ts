@@ -63,7 +63,10 @@ const PREBUFFER_BYTES = 9600; // (31/12/2026) 3840 -> 9600 (~300 ms): chong giat
 
 export class PanelPcmStream {
   private q = Buffer.alloc(0);
-  private proc = new TtsPcmProcessor();
+  // (31/12/2026) Giu khoang lang tu nhien giua cac menh de toi 600 ms (cloud TTS chen 360-480 ms): truoc day nen
+  // ve 160 ms lam playback tieu thu nhanh hon nhip cloud gui -> queue rong giua cau -> chen 20 ms im lang (fill)
+  // nghe nhu mat am/giat. Giu nguyen khoang lang tu nhien giup nhip phat khop nhip cloud, fill ~0.
+  private proc = new TtsPcmProcessor({ maxPauseMs: 600 });
   private timer: NodeJS.Timeout | null = null;
   private started = false;
   private ending = false;
@@ -205,7 +208,7 @@ export async function playPanelCloudPcm(dev: string, pcm: Buffer): Promise<boole
 /** Stream PCM 16 kHz mono cho dien thoai qua HTTP chunked (cung TtsPcmProcessor + nhip 20 ms + filler nhu P4). */
 export class PhonePcmStream {
   private q = Buffer.alloc(0);
-  private proc = new TtsPcmProcessor();
+  private proc = new TtsPcmProcessor({ maxPauseMs: 600 });
   private timer: NodeJS.Timeout | null = null;
   private started = false;
   private ending = false;
