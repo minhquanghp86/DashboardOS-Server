@@ -80,11 +80,22 @@ jobs:
       #  - main: tag = version trong config.yaml (Supervisor can dung tag nay de cai/cap nhat).
       #  - nhanh feature/** co "[thu-may-that]": tag `addon-test` (thu tren may that: docker pull + docker tag thanh version
       #    dang cai + ha apps restart — xem DOCS "Nang cao"); khong ghi de tag version da phat hanh.
-      # (31/12/2026) Cho manifest/layer vua push kịp hiển thị trên ghcr trước khi build addon FROM sha-... (đã gặp lỗi
-      # "not found" / "blob unknown to registry" khi build addon ngay sau bước push).
+      # (31/12/2026) Vòng chờ manifest vừa push hiển thị trên ghcr trước khi build addon FROM sha-... — đã gặp lỗi
+      # "not found" dù image đã push (ghcr trễ lan truyền); thử lại tối đa 180 s.
       - name: Doi ghcr on dinh
         if: github.ref == 'refs/heads/main'
-        run: sleep 15
+        run: |
+          REPO="${GITHUB_REPOSITORY,,}"
+          BASE="${REGISTRY}/${REPO}:sha-${GITHUB_SHA::7}"
+          for i in $(seq 1 18); do
+            if docker buildx imagetools inspect "$BASE" >/dev/null 2>&1; then
+              echo "OK $BASE sau $((i*10))s"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Khong thay $BASE tren ghcr sau 180s"
+          exit 1
 
       - name: Addon image tag
         id: addon
