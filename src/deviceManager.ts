@@ -498,10 +498,12 @@ const WS_HIGH_WATER_BYTES = Math.max(
 // (31/12/2026) P4 1024x600 chạy Wi-Fi thực tế chỉ ~150-180 KB/s (RSSI -60 dBm, kênh 2,4 GHz).
 // Hồ sơ tiết kiệm băng thông: UI dùng tile diff q22 ~12,5 fps; video ép nửa độ phân giải 512x300 q24 ~12,5 fps;
 // backlog trần 64 KB; giữ chỗ cho camera/âm thanh. Chỉ áp cho P4 1024x600 đang dùng Wi-Fi.
-const P4_UI_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_UI_MIN_INTERVAL_MS ?? '80', 10) || 80);
+const P4_UI_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_UI_MIN_INTERVAL_MS ?? '66', 10) || 66);
 const P4_UI_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_UI_JPEG_QUALITY ?? '22', 10) || 22));
-const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_MIN_INTERVAL_MS ?? '80', 10) || 80);
-const P4_VIDEO_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '24', 10) || 24));
+const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_MIN_INTERVAL_MS ?? '50', 10) || 50);
+// (31/12/2026) Ngan sach byte/giay cho video P4 Wi-Fi: nhip = bytes/khung * 1000 / ngan sach (ke ca camera/audio).
+const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '120000', 10) || 120000);
+const P4_VIDEO_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '20', 10) || 20));
 const P4_LOW_BW_HIGH_WATER = Math.max(32_768, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '65536', 10) || 65536);
 const P4_VIDEO_KINDS = new Set(['youtube','yttv','iptv','media','music','tiktok','vtvgo','phim','video']);
 const P4_HEAVY_KINDS = new Set([...P4_VIDEO_KINDS, 'camera','cams','call','__doorbell','doorbell']);
@@ -3088,7 +3090,8 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
         ? dev.cfg.minFrameInterval
         : (dev.tunedMinFrameIntervalMs ?? dev.cfg.minFrameInterval);
       if (isP4WeakWifi(dev)) {
-        const baseIv = isLightUiPage(dev) ? P4_UI_MIN_INTERVAL_MS : isP4VideoPage(dev) ? P4_VIDEO_MIN_INTERVAL_MS : 0;
+        const baseIv = isLightUiPage(dev) ? P4_UI_MIN_INTERVAL_MS
+          : isP4VideoPage(dev) ? ((dev as unknown as { p4VideoIntervalMs?: number }).p4VideoIntervalMs ?? P4_VIDEO_MIN_INTERVAL_MS) : 0;
         if (baseIv > 0) {
           effInterval = Math.max(effInterval, baseIv);
           if (broadcaster.backlogBytes(dev.deviceId) > P4_LOW_BW_HIGH_WATER * 0.75) effInterval = Math.max(effInterval, baseIv * 2);
@@ -3810,6 +3813,10 @@ async function flushPending(dev: DeviceSession): Promise<void> {
           if (b.length <= capBytes) { halfJpeg = b; break; }
         }
         if (halfJpeg) {
+          if (p4WeakVideo) {
+            const iv = Math.max(P4_VIDEO_MIN_INTERVAL_MS, Math.min(180, Math.ceil(halfJpeg.length * 1000 / P4_VIDEO_TARGET_BPS)));
+            (dev as unknown as { p4VideoIntervalMs?: number }).p4VideoIntervalMs = iv;
+          }
           const out = {
             rects: [{ x: 0, y: 0, w: fullW, h: fullH, data: halfJpeg }],
             isFullFrame: true,
@@ -4341,9 +4348,9 @@ export function runAdaptiveTick(): void {
     if (!st || devAny.__adaptivePageMode !== p4Mode) {
       devAny.__adaptivePageMode = p4Mode;
       const q0 = p4Light ? P4_UI_JPEG_QUALITY : qualityCap;
-      const iv0 = p4Light ? P4_UI_MIN_INTERVAL_MS : device.cfg.minFrameInterval;
+      const iv0 = p4Light ? P4_UI_MIN_INTERVAL_MS : p4Mode === 'video' ? P4_VIDEO_MIN_INTERVAL_MS : device.cfg.minFrameInterval;
       st = initialAdaptiveState(q0, iv0, now);
-      st.minFrameIntervalMs = p4Light ? iv0 : (device.tunedMinFrameIntervalMs ?? st.minFrameIntervalMs);
+      st.minFrameIntervalMs = p4Mode === 'normal' ? (device.tunedMinFrameIntervalMs ?? st.minFrameIntervalMs) : iv0;
       adaptiveStates.set(m.id, st);
     }
     // (25/09/2026) Thiet bi giai ma thang vao framebuffer (?fb=1, P4): nhan va giai ma chay SONG SONG, khung day du

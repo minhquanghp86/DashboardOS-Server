@@ -1,3 +1,8 @@
+## V2.9.376 (31/12/2026) — Tăng fps UI/video P4 theo ngân sách byte động
+
+- **`deviceManager.ts`:** UI P4 Wi-Fi nâng trần lên **66 ms (~15 fps)** q22 tile diff; video P4 (nửa độ phân giải, q20) tính nhịp động theo kích thước khung: `interval = bytes_khung * 1000 / 120 KB/s`, kẹp **50–180 ms** (20 fps→5,5 fps tuỳ độ lớn), giữ tổng lưu lượng video ≤~120 KB/s để chừa băng thông camera/âm thanh. Adaptive khởi tạo đúng base interval cho mode ui/video (trước đây video bị kẹt base 200 ms từ SAFE_START → fps thấp).
+- **Bối cảnh:** đã bật `half_scale_video: true` trên P4 (firmware `p4-fw-2026-12-31-prexz-half.ota.bin`) để firmware báo `half=1`; video YouTube/IPTV dùng khung 512×300 ~5–9 KB thay vì full 1024×600 30–40 KB.
+- **Kiểm thử:** full unit 78/794 PASS; đo lại YouTube / IPTV / YouTube TV trên P4 thật.
 ## V2.9.375 (31/12/2026) — Hồ sơ tiết kiệm băng thông P4 Wi-Fi (~150-180 KB/s)
 
 - **Lý do:** P4 1024×600 dùng Wi-Fi hiện đo thực tế chỉ ~156–178 KB/s (RSSI −61 dBm; S3 cùng AP ~895 KB/s). Server cũ đẩy UI full/passthrough ~30 fps × 35–45 KB (~1 MB/s) → tồn đọng 130–190 KB, rớt khung, video YouTube/IPTV/YouTube TV tụt fps, mic/wake đói CPU.
