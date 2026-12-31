@@ -26,6 +26,7 @@ chuông cửa, báo thức, tin nhắn, IPTV.
 - Màn hình chính dạng lưới: ẩn/hiện ứng dụng, đổi thứ tự, biểu tượng, màu, gom thư mục.
 - Thanh trạng thái (pin, Wi-Fi, giờ), kéo xuống để mở bảng thông báo, khoá màn hình bằng vuốt.
 - Ứng dụng gần đây, phím Trở lại / Màn hình chính, cử chỉ vuốt bám theo tay.
+- **STT tiếng Việt local (tinyasr)** qua Wyoming cho Trợ lý P4 native / HA Assist (tùy chọn, giữ Google AI STT làm pipeline mặc định).
 
 ![Giao diện OS](images/oshome.png)
 
