@@ -1,5 +1,5 @@
 name: "Dashboard OS Server"
-version: "2.9.361"
+version: "2.9.362"
 slug: "remote_webview_server"
 # (02/10/2026) Anh dung san tren ghcr (CI tag = version). Truoc day addon build tai may HA tu build.yaml + Dockerfile,
 # va Supervisor xuat ca anh Docker (~1,1 GB sau nen) vao moi ban sao luu; anh keo ve thi khong. build.yaml/Dockerfile
@@ -112,6 +112,11 @@ options:
   # (30/12/2026) VoiceFrame=14 cho Xiaozhi (kenh mixer voice rieng khong bi ducking; firmware >= fw-2026-12-30-voice).
   # false = gui AudioFrame=7 nhu cu de tuong thich firmware cu khi rollback.
   xiaozhi_voice_frame: true
+  # (31/12/2026) STT local tinyasr (WASM, tieng Viet) mo cong Wyoming 10300 cho Home Assistant Assist / P4 native.
+  # Model nam trong /data/tinyasr/models (khong nam trong image, xem docs); tat = khong chay tien trinh tinyasr.
+  tinyasr_stt: true
+  tinyasr_port: 10300
+  tinyasr_health_port: 10301
   # (23/09/2026) /pw-data KHONG nam trong volume ben cua addon — mat het khi
   # container tao lai (moi lan update). /data la thu muc rieng cua addon nay
   # do Supervisor tu cap, LUON ben qua update/restart.
@@ -149,4 +154,7 @@ schema:
   # (13/12/2026) HALF-DUPLEX chong RU (src/audioDuplex.ts) — bat/tat duoc tren giao dien Cau hinh.
   call_halfduplex: "bool?"
   xiaozhi_voice_frame: "bool?"
+  tinyasr_stt: "bool?"
+  tinyasr_port: "port?"
+  tinyasr_health_port: "port?"
   user_data_dir: str

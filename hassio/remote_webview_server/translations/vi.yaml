@@ -71,3 +71,12 @@ configuration:
   user_data_dir:
     name: 'Thư mục hồ sơ trình duyệt'
     description: 'Nơi lưu cookie/đăng nhập của trình duyệt. Để trong /data (mặc định /data/pw-data) để không phải đăng nhập lại sau mỗi lần cập nhật addon.'
+  tinyasr_stt:
+    name: 'STT tiếng Việt local (tinyasr)'
+    description: 'Chạy dịch vụ nhận dạng giọng nói local tinyasr (WASM) qua cổng Wyoming 10300 cho HA Assist / Trợ lý P4 native. Cần model trong /data/tinyasr/models (xem tài liệu). Tắt để không chạy.'
+  tinyasr_port:
+    name: 'Cổng Wyoming tinyasr'
+    description: 'Cổng TCP của dịch vụ Wyoming STT local (mặc định 10300). Chỉ dùng trong LAN.'
+  tinyasr_health_port:
+    name: 'Cổng health tinyasr'
+    description: 'Cổng HTTP health/metrics nội bộ (127.0.0.1) của tiến trình tinyasr (mặc định 10301).'

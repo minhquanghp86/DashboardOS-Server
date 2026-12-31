@@ -54,7 +54,16 @@ COMPONENTS NOT LICENSED UNDER APACHE-2.0
    - ical.js is under MPL-2.0 (https://github.com/kewisch/ical.js); it is used
      unmodified.
 
-5. The published Docker image also contains software that is NOT part of this
+5. tinyasr (assets/tinyasr/tinyasr.wasm, src/tinyasr/*) - speech recognition
+   engine and Vietnamese model by dkaraush (https://github.com/dkaraush/tinyasr),
+   pinned commit c2e03f2, Apache License 2.0 (LICENSE-tinyasr/NOTICE-tinyasr.md in
+   the image). Models were trained primarily on YODAS v3 (ESPnet, CC BY 3.0,
+   https://huggingface.co/datasets/espnet/yodas3); voice activity detection uses
+   Silero VAD (MIT, https://github.com/snakers4/silero-vad). Model files are not
+   distributed in this repository/image; they are downloaded separately to
+   /data/tinyasr/models by scripts/setup-tinyasr-models.sh.
+
+6. The published Docker image also contains software that is NOT part of this
    project and keeps its own terms: the Playwright base image (Microsoft,
    Apache-2.0), Google Chrome (proprietary; Google Chrome Terms of Service),
    PulseAudio (own license), Debian/Ubuntu packages (see /usr/share/doc/*/copyright

@@ -71,3 +71,12 @@ configuration:
   user_data_dir:
     name: 'Browser profile directory'
     description: 'Where the browser keeps cookies/logins. Keep it under /data (default /data/pw-data) so logins survive add-on updates.'
+  tinyasr_stt:
+    name: 'Local Vietnamese STT (tinyasr)'
+    description: 'Run the tinyasr WASM Wyoming ASR server on port 10300 (needs models in /data/tinyasr/models; see docs). Turn off to disable.'
+  tinyasr_port:
+    name: 'tinyasr Wyoming port'
+    description: 'TCP port for the local Wyoming ASR server (default 10300). Keep it LAN-only.'
+  tinyasr_health_port:
+    name: 'tinyasr health port'
+    description: 'Localhost HTTP health/metrics port for the tinyasr process (default 10301).'

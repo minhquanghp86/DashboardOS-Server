@@ -781,6 +781,21 @@ Từ **2.9.353**, menu ứng dụng P4 có thêm **Trợ lý Xiaozhi** (`/xiaozh
   được ở màn hình **Gần đây**. Radio/Nhạc đang
   phát nền dừng được ngay từ thẻ **Đang phát** trong thanh kéo xuống (từ 2.9.49).
 
+## STT tiếng Việt local tinyasr (từ 2.9.362)
+
+Add-on có sẵn dịch vụ **Wyoming ASR local** dùng `tinyasr` (WASM, tiếng Việt), mặc định cổng **10300** — dành cho HA Assist / Trợ lý P4 native (`voice_assistant`). Không dùng cho app **Trợ lý Xiaozhi** cloud (vẫn gửi Opus lên official cloud; không sửa firmware).
+
+- **Model không nằm trong image** (Apache-2.0, pin commit `c2e03f2`, ~38 MB): tải một lần vào `/data/tinyasr/models` (bền qua cập nhật add-on) bằng lệnh trong container:
+  ```bash
+  docker exec app_b39feb53_remote_webview_server sh /app/scripts/setup-tinyasr-models.sh
+  ```
+  (hoặc đặt `vi.tzf.gz`, `silero_vad.onnx.gz`, `tinypar.tpar.gz` vào thư mục đó). Sau khi có model, khởi động lại add-on; thiếu model thì dịch vụ tự bỏ qua, add-on vẫn chạy bình thường.
+- **Kiểm tra:** `curl http://<ip-HA>:18080/metrics` không đổi; health nội bộ `docker exec ... wget -qO- http://127.0.0.1:10301/health`.
+- **Thêm vào Home Assistant:** Cài đặt → Thiết bị và dịch vụ → Thêm tích hợp → **Wyoming** → host `192.168.10.2`, port `10300` (hoặc IP HA của bạn). HA sẽ thấy thực thể STT `tinyasr Vietnamese (local)` hỗ trợ `vi-VN`/`vi`.
+- **Pipeline thử nghiệm:** Tạo pipeline mới (giữ pipeline `AI Assistant` cũ): ngôn ngữ `vi`, STT = thực thể Wyoming/tinyasr, hội thoại = Google AI (như cũ), TTS = Piper `vi_VN`. Chỉ đổi pipeline mặc định khi đã kiểm tra thực tế; quay lại Google AI bằng cách chọn lại pipeline cũ hoặc xoá tích hợp Wyoming.
+- **Tắt dịch vụ:** option `tinyasr_stt = false` (hoặc đổi cổng `tinyasr_port`), khởi động lại add-on.
+- **Riêng tư/giới hạn:** audio chỉ đi qua TCP nội bộ host/LAN tới tiến trình tinyasr trong add-on; không có xác thực (như Piper), đừng mở cổng 10300 ra Internet. Giữ attribution: tinyasr Apache-2.0, YODAS v3 CC BY 3.0, Silero VAD MIT (xem `/licenses` trong image).
+
 ## Không thấy bản cập nhật add-on
 
 Nếu đã phát hành version mới mà HA vẫn báo `No update available` / `version_latest` là bản cũ:
