@@ -1,3 +1,9 @@
+## V2.9.373 (31/12/2026) — Chốt ổn định UI P4 nhẹ + audio Xiaozhi
+
+- Giữ các thay đổi 2.9.371/2.9.372: UI P4 1024×600 (trừ video/camera/call) tile diff **q22 / 100 ms / high-water 80 KB**, adaptive ghim q22+100 ms (không còn log tăng quality mỗi 5 s), `voicePriority=1` ~5 fps, `PanelPcmStream` `owedFrames` giữ đệm ~300 ms.
+- Gỡ endpoint chẩn đoán tạm `/xz/debug/play` và `/xz/debug/stream` sau khi kiểm thử thực tế (đã xác nhận wake `Alo Bống` → mở app/handsfree, handsfree cloud `fill=0`, `stall80=0`, `underrun=0`, P4 `[audio-diag] loa tu choi 0 B`).
+- **Kiểm thử:** full unit suite PASS; deploy production healthy.
+
 ## V2.9.372 (31/12/2026) — Ghim adaptive UI nhe q22/10fps + chan doan audio tam
 
 - **`deviceManager.ts`:** voi `isLightUiPage` (mọi UI P4 1024×600 trừ tab video/camera/call) ghim cứng quality q22 + nhịp 100 ms trong `decideAdaptive` (minQuality=maxQuality=22, maxBacklog 49 KB, probeFloorTtl 20 s, networkQualityFirst), khởi tạo lại state khi đổi tab nặng↔nhẹ; bỏ việc cap ngoài gây log "tăng quality lên 32" mỗi 5 s và `appliedMinFrameIntervalMs=33` sai. High-water riêng UI P4 80 KB (chat giữ 64 KB) để giảm drop thoáng qua lúc khoá/mở màn hình.

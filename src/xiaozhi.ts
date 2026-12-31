@@ -21,7 +21,7 @@ import { isIngress, isLanIp, isLocalBrowser, isLoopback, peerIp } from './reques
 import { analyzeWav, audioToWav16k, decodeOpusToWav, OpusStreamDecoder, PcmOpusEncoder, pcmToWav, transcodeToOpusFrames, validateWav, wavHasSpeech, wavToPcm } from './xiaozhiAudio.js';
 import { MicPcmNormalizer } from './xiaozhiTtsPcm.js';
 import { PhonePcmStream, playPanelCloudPcm, playPanelAudio, speakPanelFallback, startPanelCloudPcm, stopPanelAudio, stopPanelCloudPcm, type PanelPcmStream } from './xiaozhiSpeech.js';
-import { endCall, isInCall, onMicListener, sendRawPcmToPanel, setPanelVoicePriority, startCall } from './callBridge.js';
+import { endCall, isInCall, onMicListener, setPanelVoicePriority, startCall } from './callBridge.js';
 
 export const XZ_OTA_DEFAULT = 'https://api.tenclass.net/xiaozhi/ota/';
 export const MAX_VOICE_SEC = 60;
@@ -1208,35 +1208,6 @@ export function handleXiaozhiApi(req: http.IncomingMessage, res: http.ServerResp
         return sendJson(res, 200, out);
       }
       throw Object.assign(new Error('act sai'), { status: 400 });
-    }
-    // (31/12/2026) CHAN DOAN TAM (se go truoc ban cuoi): phat PCM raw 16k mono xuong loa trai (VoiceFrame, khong
-    // kich hoat announcement/call -> micro_wake_word van nghe) va test PanelPcmStream tren P4 that.
-    if ((route === 'debug/play' || route === 'debug/stream') && req.method === 'POST') {
-      const dev = q.get('dev') || '';
-      if (!DEV_RE.test(dev)) throw Object.assign(new Error('Thiếu dev hợp lệ'), { status: 400 });
-      const buf = await readBody(req, MAX_AUDIO_BYTES);
-      if (!buf.length || (buf.length & 1)) throw Object.assign(new Error('PCM rỗng hoặc lẻ byte'), { status: 400 });
-      const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-      if (route === 'debug/play') {
-        let sent = 0;
-        for (let i = 0; i < buf.length; i += 640) {
-          if (sendRawPcmToPanel(dev, buf.subarray(i, Math.min(i + 640, buf.length)))) sent++;
-          await sleepMs(20);
-        }
-        return sendJson(res, 200, { ok: true, frames: sent, bytes: buf.length });
-      }
-      const ps = startPanelCloudPcm(dev);
-      const gapEvery = Math.max(0, parseInt(q.get('gapEvery') || '0', 10) || 0);
-      const gapMs = Math.max(0, parseInt(q.get('gapMs') || '100', 10) || 100);
-      let n = 0;
-      for (let i = 0; i < buf.length; i += 1920) {
-        ps.push(buf.subarray(i, Math.min(i + 1920, buf.length)));
-        n++;
-        await sleepMs(gapEvery > 0 && n % gapEvery === 0 ? gapMs : 60);
-      }
-      ps.end();
-      await ps.done;
-      return sendJson(res, 200, { ok: true, ...ps.stats() });
     }
     if (route === 'micdiag' && req.method === 'POST') {
       const ct = String(req.headers['content-type'] || '').toLowerCase();
