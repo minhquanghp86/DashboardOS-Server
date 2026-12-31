@@ -80,23 +80,6 @@ jobs:
       #  - main: tag = version trong config.yaml (Supervisor can dung tag nay de cai/cap nhat).
       #  - nhanh feature/** co "[thu-may-that]": tag `addon-test` (thu tren may that: docker pull + docker tag thanh version
       #    dang cai + ha apps restart — xem DOCS "Nang cao"); khong ghi de tag version da phat hanh.
-      # (31/12/2026) Vòng chờ manifest vừa push hiển thị trên ghcr trước khi build addon FROM sha-... — đã gặp lỗi
-      # "not found" dù image đã push (ghcr trễ lan truyền); thử lại tối đa 180 s.
-      - name: Doi ghcr on dinh
-        if: github.ref == 'refs/heads/main'
-        run: |
-          REPO="${GITHUB_REPOSITORY,,}"
-          BASE="${REGISTRY}/${REPO}:sha-${GITHUB_SHA::7}"
-          for i in $(seq 1 18); do
-            if docker buildx imagetools inspect "$BASE" >/dev/null 2>&1; then
-              echo "OK $BASE sau $((i*10))s"
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "Khong thay $BASE tren ghcr sau 180s"
-          exit 1
-
       - name: Addon image tag
         id: addon
         if: github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/heads/feature/') && contains(github.event.head_commit.message, '[thu-may-that]'))
@@ -108,13 +91,19 @@ jobs:
           echo "tags=${REGISTRY}/${REPO}:${TAG}" >> "$GITHUB_OUTPUT"
           echo "Addon image: ${REGISTRY}/${REPO}:${TAG} (from sha-${GITHUB_SHA::7}, version ${VER})"
 
+      # (31/12/2026) Dùng `docker build`/`docker push` + vòng chờ `docker pull` (thay build-push-action): tránh lỗi
+      # buildx "failed to resolve source metadata ... not found" ngay sau khi base vừa push (ghcr trễ lan truyền).
       - name: Build & Push addon image
         if: steps.addon.outputs.tags != ''
-        uses: docker/build-push-action@v6
-        with:
-          context: hassio/remote_webview_server
-          push: true
-          platforms: linux/amd64
-          build-args: BUILD_FROM=${{ steps.addon.outputs.base }}
-          tags: ${{ steps.addon.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+        run: |
+          BASE="${{ steps.addon.outputs.base }}"
+          TAG="${{ steps.addon.outputs.tags }}"
+          ok=0
+          for i in $(seq 1 18); do
+            if docker pull "$BASE" >/dev/null 2>&1; then echo "Pulled $BASE sau $((i*10-10))s"; ok=1; break; fi
+            sleep 10
+          done
+          if [ "$ok" != "1" ]; then echo "Khong pull duoc $BASE"; docker pull "$BASE"; fi
+          docker build -t "$TAG" -f hassio/remote_webview_server/Dockerfile --build-arg BUILD_FROM="$BASE" hassio/remote_webview_server
+          docker push "$TAG"
+          docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$TAG" || true
