@@ -345,9 +345,11 @@ function videoScreencastQuality(dev: DeviceSession, fps: number, nowMs: number):
   if (!tab || !tab.screencastOn || dev.cfg.rotation || PASSTHROUGH_MIN_FPS <= 0) return;
   // (27/10/2026) Nguoi dung dat chat luong -> ap cho MOI khung (ca tinh lan video), khong con nguong 128 KB.
   const effQ = effectiveJpegQuality(dev);
-  if (isChatLikePage(dev)) {
-    const chatQ = Math.min(effQ, CHAT_JPEG_QUALITY);
-    if (tab.scQuality !== chatQ && nowMs >= (dev.lowqBackoffUntil ?? 0)) setScreencastQuality(dev, tab, chatQ, 'chat nhe');
+  if (isLightUiPage(dev)) {
+    const shoQ = Math.min(effQ, lightUiJpegQuality(dev));
+    if (tab.scQuality !== shoQ && nowMs >= (dev.lowqBackoffUntil ?? 0)) {
+      setScreencastQuality(dev, tab, shoQ, isChatLikePage(dev) ? 'chat nhe' : 'p4 ui nhe');
+    }
     if (dev.lowqTimer) { clearTimeout(dev.lowqTimer); dev.lowqTimer = undefined; }
     return;
   }
@@ -496,7 +498,13 @@ const INTERACTION_BOOST_MS = Math.max(0,
 // high-water 96 KB, tắt passthrough full-frame cho trang chat.
 const CHAT_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_CHAT_MIN_INTERVAL_MS ?? '95', 10) || 95);
 const CHAT_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_CHAT_JPEG_QUALITY ?? '22', 10) || 22));
-const CHAT_HIGH_WATER_BYTES = Math.max(32_768, parseInt(process.env.CCR_CHAT_HIGH_WATER ?? '98304', 10) || 98304);
+const CHAT_HIGH_WATER_BYTES = Math.max(32_768, parseInt(process.env.CCR_CHAT_HIGH_WATER ?? '65536', 10) || 65536);
+// (31/12/2026) P4 man hinh 1024x600 WiFi: trang Home HA/Shell 30 fps x 28 KB (~840 KB/s) lam CPU P4/ngat I2S mic ->
+// wake word truot, UI ton dong 130-190 KB. Ap ho so nhe cho MOI trang UI (tru video/camera/call): tile diff q22, ~10 fps,
+// high-water 64 KB. Ngan sach ~170-190 KB/s, duoi bang thong WiFi P4 ~200 KB/s.
+const P4_UI_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_UI_MIN_INTERVAL_MS ?? '100', 10) || 100);
+const P4_UI_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_UI_JPEG_QUALITY ?? '22', 10) || 22));
+const P4_HEAVY_KINDS = new Set(['youtube', 'yttv', 'iptv', 'media', 'music', 'tiktok', 'vtvgo', 'phim', 'camera', 'call', '__doorbell', 'doorbell']);
 // (31/12/2026) Man hinh khoa/chuyen anh 13-14 fps (hieu ung flip 1,8 s) lam P4 ton dong 100-160 KB MOI 30 s ca khi idle,
 // xong ngay luc nguoi dung vua vuot mo khoa la den lag. Khi dang man hinh khoa/cho va khong cham (khong tuong tac) chi
 // gui toi da 1 khung/giay (du cho dong ho / doi anh); co cham/vuot thi tra lai nhip binh thuong de mo khoa muot.
@@ -505,6 +513,18 @@ function isChatLikePage(dev: DeviceSession): boolean {
   const tab = dev.tabs.get(dev.activeTabKey);
   const u = tab?.url || dev.url || '';
   return /\/(?:xiaozhi|chat)\.html(?:[?#]|$)/i.test(u);
+}
+function isLightUiPage(dev: DeviceSession): boolean {
+  if (isChatLikePage(dev)) return true;
+  if (dev.cfg.width !== 1024 || dev.cfg.height !== 600) return false;
+  const tab = dev.tabs.get(dev.activeTabKey);
+  return !!tab && !P4_HEAVY_KINDS.has(tab.kind);
+}
+function lightUiIntervalMs(dev: DeviceSession): number {
+  return isChatLikePage(dev) ? CHAT_MIN_INTERVAL_MS : P4_UI_MIN_INTERVAL_MS;
+}
+function lightUiJpegQuality(dev: DeviceSession): number {
+  return isChatLikePage(dev) ? CHAT_JPEG_QUALITY : P4_UI_JPEG_QUALITY;
 }
 
 // (17/09/2026) KHOI DONG THAN TRONG.
@@ -3113,18 +3133,19 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
       let effInterval = interacting
         ? dev.cfg.minFrameInterval
         : (dev.tunedMinFrameIntervalMs ?? dev.cfg.minFrameInterval);
-      if (isChatLikePage(dev)) {
-        // Khong boost 33 ms khi vuot chat: giu nhip ~12,5 fps on dinh; neu backlog cao thi ha ~6 fps de khoi nghen.
+      if (isLightUiPage(dev)) {
+        // Khong boost 33 ms khi vuot: giu nhip nhe on dinh (chat 95 ms; P4 UI 100 ms); backlog cao thi ha ~5 fps.
         const back = broadcaster.backlogBytes(dev.deviceId);
-        effInterval = Math.max(effInterval, CHAT_MIN_INTERVAL_MS);
-        if (back > CHAT_HIGH_WATER_BYTES * 0.8) effInterval = Math.max(effInterval, CHAT_MIN_INTERVAL_MS * 2);
+        const baseIv = lightUiIntervalMs(dev);
+        effInterval = Math.max(effInterval, baseIv);
+        if (back > CHAT_HIGH_WATER_BYTES * 0.8) effInterval = Math.max(effInterval, baseIv * 2);
       }
       if (dev.saverOn && !interacting) {
         effInterval = Math.max(effInterval, SAVER_IDLE_MIN_INTERVAL_MS);
       }
       if (broadcaster.getVoicePriority(dev.deviceId) === 1) {
-        // (31/12/2026) Dang nghe/hoi thoai: thua khung (~2,8 fps) de trang mo ngay, khong bo het video.
-        effInterval = Math.max(effInterval, 350);
+        // (31/12/2026) Dang nghe/hoi thoai: thua khung (~5 fps) de trang mo ngay, khong bo het video.
+        effInterval = Math.max(effInterval, 200);
       }
       const delay = Math.max(0, effInterval - (Number.isFinite(since) ? since : 0));
       dev.throttleTimer = setTimeout(() => flushPending(dev), delay);
@@ -3648,7 +3669,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       // (17/12/2026) Wi-Fi P4: hạ trần tồn đọng gửi xuống 128 KB (LAN vẫn 192 KB) để bớt độ trễ xếp hàng khi
       // đường truyền 2,4 GHz có mất gói/spike; adaptive cũng thấy tồn đọng sớm hơn (maxBacklogBytes 128 KB).
       const isWifiDev = dev.sb?.nw?.k === 'wifi';
-      const highWater = isChatLikePage(dev)
+      const highWater = isLightUiPage(dev)
         ? Math.min(tuning().wsHighWaterBytes ?? CHAT_HIGH_WATER_BYTES, CHAT_HIGH_WATER_BYTES)
         : (tuning().wsHighWaterBytes ?? (isWifiDev ? 131_072 : WS_HIGH_WATER_BYTES));
       // (01/10/2026) NGHEN -> NUA DO PHAN GIAI (chi thiet bi half=1: P4). Do that 01/10 sang: YouTube thuong khung day du
@@ -3890,7 +3911,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       const why = (dev.slowWhy ??= { fps: 0, big: 0, dims: 0, sharp: 0, lastBytes: 0, lastW: 0, lastH: 0 });
       why.lastBytes = imgBuf.length;
       let slowReason: 'fps' | 'big' | 'dims' | 'sharp' = sharpRefresh ? 'sharp' : 'fps';
-      if (fps >= PASSTHROUGH_MIN_FPS && !dev.cfg.rotation && !isChatLikePage(dev)) {
+      if (fps >= PASSTHROUGH_MIN_FPS && !dev.cfg.rotation && !isLightUiPage(dev)) {
         slowReason = 'big';
         const capBytes = dev.cfg.maxBytesPerMessage - FRAME_HEADER_BYTES - TILE_HEADER_BYTES;
         // (30/09/2026) NEN LAI CHO VUA. Do 30/09 (P4, YouTube, Chrome nen q40): khung Chrome TB ~28 KB, rat nhieu khung
@@ -4461,13 +4482,13 @@ export function runAdaptiveTick(): void {
       now
     );
     device.backlogSkipPeak = 0;
-    if (isChatLikePage(device)) {
-      // (31/12/2026) Trang chat: duong vi sai (tile) chi can q<=28; khong de adaptive keo len 35-40 lam khung to them.
-      const cq = Math.min(res.state.quality, CHAT_JPEG_QUALITY);
+    if (isLightUiPage(device)) {
+      // (31/12/2026) Giao dien nhe P4 (chat + UI 1024x600): tile diff chi can q<=22; khong de adaptive keo len 35-40.
+      const cq = Math.min(res.state.quality, lightUiJpegQuality(device));
       if (cq !== res.state.quality) {
         res.state = { ...res.state, quality: cq };
         res.changed = true;
-        res.reason = `chat q${cq} (${res.reason})`;
+        res.reason = `${isChatLikePage(device) ? 'chat' : 'ui'} q${cq} (${res.reason})`;
       }
     }
     // (26/10/2026) Panel nho: nang chat luong NGAY trong state (bo dieu chinh khoi tao o san 40 va chi ha duoc,

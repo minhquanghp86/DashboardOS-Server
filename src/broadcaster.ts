@@ -206,11 +206,11 @@ export class DeviceBroadcaster {
       return;
     }
     if (prio === 1) {
-      // (31/12/2026) Dang nghe/xu ly: van gui video rat thua (~2,8 fps, 1 khung/350 ms) de trang chat/UI
-      // hien ra ngay khi wake thay vi dong cung man hinh cu den het luot tra loi.
+      // (31/12/2026) Dang nghe/xu ly: van gui video thua (~5 fps, 1 khung/200 ms) de trang chat/UI
+      // hien ra ngay va muot hon khi wake thay vi dong cung man hinh cu den het luot tra loi.
       const now = Date.now();
       const last = this._lastVideoSent.get(id) ?? 0;
-      if (now - last < 350 || this.backlogBytes(id) > 16_384) return;
+      if (now - last < 200 || this.backlogBytes(id) > 32_768) return;
       this._lastVideoSent.set(id, now);
     }
 

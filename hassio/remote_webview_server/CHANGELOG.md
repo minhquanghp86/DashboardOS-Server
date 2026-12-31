@@ -1,3 +1,10 @@
+## V2.9.371 (31/12/2026) — Giao diện P4 thống nhất nhẹ + giữ đệm audio Xiaozhi
+
+- **`deviceManager.ts`:** mở hồ sơ nhẹ (`isLightUiPage`) từ `xiaozhi.html`/`chat.html` sang **mọi trang UI P4 1024×600** trừ tab nặng (youtube/yttv/iptv/media/music/tiktok/vtvgo/phim/camera/call/chuông): tile diff **q22**, ~10 fps (100 ms), high-water **64 KB**, tắt passthrough full-frame, adaptive cap q22. Trang Home HA/Shell trước đây 30 fps × 28 KB (~840 KB/s) gây tồn đọng 130–190 KB, heap P4 19 KB, `i2s_audio.microphone took 60 ms` → wake trượt/UI lag.
+- **`broadcaster.ts` + `deviceManager.ts`:** `voicePriority=1` (đang nghe/xử lý) gửi video thưa **~5 fps** (1 khung/200 ms, backlog ≤32 KB) để trang chat hiện ngay; `priority>=2` (TTS) vẫn bỏ video. Native `[voice]` listening/thinking/replying giữ ưu tiên 1/2/0.
+- **`xiaozhiSpeech.ts` (`PanelPcmStream`):** thay catch-up tối đa 4 khung bằng `owedFrames` — mỗi 20 ms queue rỗng nợ 1 khung (tối đa 10), khi PCM đến gửi bù đủ số nợ để giữ đệm P4 ~300 ms; chỉ gửi silence nếu trễ >200 ms; `gaps80` đếm 1 lần mỗi đợt chờ.
+- **Kiểm thử:** typecheck/build PASS; full unit 84 file/832 test PASS; deploy production healthy; test thực tế UI Home + handsfree audio (fill/underrun/backlog).
+
 ## V2.9.370 (31/12/2026) — Trang chat hiện ngay khi wake; ưu tiên audio cho Trợ lý native; TTS không chèn im lặng giữa stream
 
 - **`broadcaster.ts` + `deviceManager.ts`:** khi `voicePriority=1` (đang nghe/xử lý) vẫn gửi video **thưa ~2,8 fps** (tối đa 1 khung/350 ms, backlog ≤16 KB) thay vì bỏ hết — trang `xiaozhi.html` hiện ngay khi wake (trước đây bỏ toàn bộ video khiến màn hình đứng yên đến hết TTS). `voicePriority=2` (đang phát TTS) vẫn bỏ hoàn toàn video để ưu tiên tiếng.

@@ -77,6 +77,8 @@ export class PanelPcmStream {
   private logged = false;
   private initialBurstDone = false;
   private waitMs = 0;
+  private owedFrames = 0;
+  private gapCounted = false;
   private nextAt = 0;
   private underruns = 0;
   private fillFrames = 0;
@@ -126,7 +128,7 @@ export class PanelPcmStream {
   private tick(): void {
     if (this.stopped || this.aborted) return;
     const nowStart = Date.now();
-    if (this.lastSentAt && nowStart - this.lastSentAt > 80) this.gaps80++;
+    if (this.lastSentAt && nowStart - this.lastSentAt > 80 && !this.gapCounted) { this.gaps80++; this.gapCounted = true; }
     // (31/12/2026) Lo dau: xa toi da BURST_FRAMES (300 ms) ngay mot luc de do day bo dem loa P4 (~300 ms).
     if (!this.initialBurstDone) {
       this.initialBurstDone = true;
@@ -158,6 +160,9 @@ export class PanelPcmStream {
       if (this.ending) { this.flushTail(); this.finish(); return; }
       if (this.waitMs < 200) {
         this.waitMs += 20;
+        // No 1 khung cho moi 20 ms P4 phai phat tu dem; khi PCM den se gui bu du so khung no
+        // (toi da 10 khung = 200 ms) de dua muc dem P4 ve ~300 ms thay vi tut dan.
+        this.owedFrames = Math.min(10, this.owedFrames + 1);
         this.nextAt = Date.now() + 20;
         this.schedule(20);
         return;
@@ -169,21 +174,23 @@ export class PanelPcmStream {
         return;
       }
       this.lastSentAt = Date.now();
+      this.gapCounted = false;
       this.waitMs = 0;
+      this.owedFrames = 0;
       this.nextAt = Date.now() + 20;
       this.schedule(20);
       return;
     }
-    const waited = this.waitMs;
     this.waitMs = 0;
-    const MAX_CATCHUP = 4;
-    const want = 1 + (waited > 0 ? Math.min(MAX_CATCHUP, Math.round(waited / 20)) : 0);
+    const want = 1 + this.owedFrames;
+    this.owedFrames = 0;
     let sent = 0;
     while (sent < want && this.q.length >= FRAME_BYTES && !this.stopped && !this.aborted) {
       const f = this.q.subarray(0, FRAME_BYTES);
       this.q = this.q.subarray(FRAME_BYTES);
       if (!sendRawPcmToPanel(this.dev, f)) {
         this.q = this.q.length ? Buffer.concat([f, this.q]) : Buffer.from(f);
+        this.owedFrames = want - sent;
         this.nextAt = Date.now() + 20;
         this.schedule(20);
         return;
@@ -192,8 +199,10 @@ export class PanelPcmStream {
       sent++;
       if (!this.logged) { this.logged = true; console.log(`[xiaozhi] pcm stream phat ${this.dev}`); try { this.onFirst?.(); } catch { /* */ } }
     }
+    if (sent < want) this.owedFrames = want - sent;
     if (this.ending && this.q.length < FRAME_BYTES) { this.flushTail(); this.finish(); return; }
     this.lastSentAt = Date.now();
+    this.gapCounted = false;
     this.nextAt = Date.now() + 20;
     this.schedule(20);
   }
