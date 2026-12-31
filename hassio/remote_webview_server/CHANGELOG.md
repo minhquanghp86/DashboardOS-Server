@@ -1,3 +1,10 @@
+## V2.9.380 (31/12/2026) — P4 Wi-Fi: Chrome capture trực tiếp 512×300 cho video + everyNthFrame 2
+
+- **CPU server 199% (2 core) khi YouTube/YouTube TV** do Chrome encode 1024×600 30 fps + server sharp decode/resize/encode từng khung. Sửa:
+  - Tab video P4 Wi-Fi (`youtube/yttv/iptv/media/...`): `Page.startScreencast` **maxWidth/maxHeight = 512×300, quality 25**, server nhận JPEG nửa khung và **gửi thẳng `halfScale`** xuống P4 (PPA x2) — bỏ sharp resize/encode trên server.
+  - Mọi tab P4 Wi-Fi: `everyNthFrame = 2` (Chrome chỉ encode tối đa ~15 fps) → giảm mạnh CPU Chromium, khớp trần UI 66 ms và nhịp video động.
+  - Bỏ kiểm tra “khung nhỏ bất thường” cho tab video P4 (vì cố ý capture nửa kích thước); bỏ resize viewport yttv 1920×1080 cho P4 video.
+- **Kiểm thử:** deploy production, đo lại YouTube / IPTV / YouTube TV + CPU server + audio-diag P4.
 ## V2.9.379 (31/12/2026) — Giảm ngân sách video P4 để hết nghẽn/trễ tiếng YouTube
 
 - **Nguyên nhân:** tổng lưu lượng YouTube = video (ngân sách 110 KB/s) + tiếng Chrome 32 KB/s + camera ~5 KB/s ≈ 147–150 KB/s, sát trần Wi-Fi P4 (~156 KB/s) → backlog 70–85 KB, rớt khung, audio-diag P4 `46 khoảng >80 ms`, `loa tu choi 13.760 B`.

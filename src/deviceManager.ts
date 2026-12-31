@@ -333,6 +333,12 @@ function effectiveJpegQuality(dev: DeviceSession): number {
 function videoScreencastQuality(dev: DeviceSession, fps: number, nowMs: number): void {
   const tab = dev.tabs.get(dev.activeTabKey);
   if (!tab || !tab.screencastOn || dev.cfg.rotation || PASSTHROUGH_MIN_FPS <= 0) return;
+  if (isP4VideoTab(dev, tab)) {
+    if (tab.scQuality !== P4_VIDEO_CHROME_QUALITY && nowMs >= (dev.lowqBackoffUntil ?? 0)) {
+      setScreencastQuality(dev, tab, P4_VIDEO_CHROME_QUALITY, 'p4 video 512x300');
+    }
+    return;
+  }
   // (27/10/2026) Nguoi dung dat chat luong -> ap cho MOI khung (ca tinh lan video), khong con nguong 128 KB.
   const effQ = effectiveJpegQuality(dev);
   const base = dev.qualityOverride != null
@@ -376,14 +382,14 @@ function setScreencastQuality(dev: DeviceSession, tab: Tab, q: number, why: stri
     await tab.session.send('Page.stopScreencast');
     if (dev.tabs.get(dev.activeTabKey) !== tab) { tab.screencastOn = false; return; }  // da roi tab trong luc cho
     await tab.session.send('Page.startScreencast', {
-      format: 'jpeg', quality: q, maxWidth: dev.cfg.width, maxHeight: dev.cfg.height, everyNthFrame: dev.cfg.everyNthFrame,
+      format: 'jpeg', quality: q, ...p4ScreencastDims(dev, tab), everyNthFrame: p4ScreencastEveryNth(dev),
     });
     console.log(`[screencast] ${dev.deviceId}: chat luong ${q} (${why})`);
   })().catch((e: unknown) => {
     console.warn(`[screencast] ${dev.deviceId}: doi chat luong ${prevQ} -> ${q} that bai:`, e);
     // Bat lai voi chat luong cu cho chac (neu stop da chay ma start loi, tab se khong con khung nao).
     tab.session.send('Page.startScreencast', {
-      format: 'jpeg', quality: prevQ ?? q, maxWidth: dev.cfg.width, maxHeight: dev.cfg.height, everyNthFrame: dev.cfg.everyNthFrame,
+      format: 'jpeg', quality: prevQ ?? q, ...p4ScreencastDims(dev, tab), everyNthFrame: p4ScreencastEveryNth(dev),
     }).catch(() => { });
     tab.scQuality = prevQ;
     dev.lowqBackoffUntil = Date.now() + 60_000;  // tam ngung thu lai 1 phut
@@ -504,6 +510,8 @@ const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_
 // (31/12/2026) Ngan sach byte/giay cho video P4 Wi-Fi: nhip = bytes/khung * 1000 / ngan sach (ke ca camera/audio).
 const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '95000', 10) || 95000);
 const P4_VIDEO_JPEG_QUALITY = Math.max(12, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '16', 10) || 16));
+// (31/12/2026) Chat luong JPEG Chrome khi chinh Chrome capture nua 512x300 cho video P4 (bo sharp resize tren server).
+const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '25', 10) || 25));
 const P4_LOW_BW_HIGH_WATER = Math.max(32_768, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '65536', 10) || 65536);
 const P4_VIDEO_KINDS = new Set(['youtube','yttv','iptv','media','music','tiktok','vtvgo','phim','video']);
 const P4_HEAVY_KINDS = new Set([...P4_VIDEO_KINDS, 'camera','cams','call','__doorbell','doorbell']);
@@ -512,11 +520,22 @@ function isP4WeakWifi(dev: DeviceSession): boolean {
 }
 function p4ActiveTab(dev: DeviceSession): Tab | undefined { return dev.tabs.get(dev.activeTabKey); }
 function p4ActiveUrl(dev: DeviceSession): string { const t = p4ActiveTab(dev); return t?.url || dev.url || ''; }
+function isP4VideoTab(dev: DeviceSession, tab: Tab | undefined): boolean {
+  if (!isP4WeakWifi(dev) || !tab) return false;
+  if (P4_VIDEO_KINDS.has(tab.kind || '')) return true;
+  return /(?:youtube\.com|youtu\.be|tiktok\.com|vtvgo\.com|\/iptv\.html)/i.test(tab.url || '');
+}
 function isP4VideoPage(dev: DeviceSession): boolean {
-  if (!isP4WeakWifi(dev)) return false;
-  const k = p4ActiveTab(dev)?.kind || '';
-  if (P4_VIDEO_KINDS.has(k)) return true;
-  return /(?:youtube\.com|youtu\.be|tiktok\.com|vtvgo\.com|\/iptv\.html)/i.test(p4ActiveUrl(dev));
+  return isP4VideoTab(dev, p4ActiveTab(dev));
+}
+function p4ScreencastDims(dev: DeviceSession, tab: Tab): { maxWidth: number; maxHeight: number } {
+  if (isP4VideoTab(dev, tab)) {
+    return { maxWidth: Math.ceil(dev.cfg.width / 2), maxHeight: Math.ceil(dev.cfg.height / 2) };
+  }
+  return { maxWidth: dev.cfg.width, maxHeight: dev.cfg.height };
+}
+function p4ScreencastEveryNth(dev: DeviceSession): number {
+  return isP4WeakWifi(dev) ? Math.max(2, dev.cfg.everyNthFrame) : dev.cfg.everyNthFrame;
 }
 function isLightUiPage(dev: DeviceSession): boolean {
   if (!isP4WeakWifi(dev)) return false;
@@ -3068,6 +3087,7 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
     // -> KHONG gui khung do; khoi phuc viewport va xin khung day du. Chi ap khi khong o che do nua do phan giai.
     const md = (evt.metadata || {}) as { width?: number; height?: number };
     if (!dev.halfOn && !dev.cfg.rotation && md.width && md.height
+        && !isP4VideoPage(dev)
         && (md.width < dev.cfg.width * 0.75 || md.height < dev.cfg.height * 0.75)) {
       const t = Date.now();
       if (!dev.vpFixAt || t - dev.vpFixAt > 3000) {
@@ -3304,15 +3324,16 @@ async function activateTab(dev: DeviceSession, key: string): Promise<void> {
 
   if (!next.screencastOn) {
     const canPassthrough = PASSTHROUGH_MIN_FPS > 0 && dev.cfg.maxBytesPerMessage >= 131072;
-    const screencastQuality = canPassthrough ? dev.cfg.jpegQuality : SCREENCAST_JPEG_QUALITY;
+    const p4VideoTab = isP4VideoTab(dev, next);
+    const screencastQuality = p4VideoTab ? P4_VIDEO_CHROME_QUALITY : (canPassthrough ? dev.cfg.jpegQuality : SCREENCAST_JPEG_QUALITY);
     // (30/09/2026) Thu lai: dieu huong doi goc (tien trinh dung trang doi) co the lam lenh nay tra "Not attached to an
     // active page" trong mot khoang ngan. Chi danh dau screencastOn khi THAT SU bat duoc — truoc day danh dau bat ke,
     // tab khong bao gio phat khung cho toi lan chuyen tab sau (man hinh dung hinh).
     for (let attempt = 1; attempt <= 4 && !next.screencastOn; attempt++) {
       try {
         await next.session.send('Page.startScreencast', {
-          format: 'jpeg', quality: screencastQuality, maxWidth: dev.cfg.width, maxHeight: dev.cfg.height,
-          everyNthFrame: dev.cfg.everyNthFrame,
+          format: 'jpeg', quality: screencastQuality, ...p4ScreencastDims(dev, next),
+          everyNthFrame: p4ScreencastEveryNth(dev),
         });
         next.screencastOn = true;
         next.scQuality = screencastQuality;
@@ -3670,7 +3691,8 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       let imgBuf = Buffer.from(b64, 'base64');
       // (23/10/2026) Tab co viewport khac man (yttv 1920x1080) -> thu nho ve kich thuoc man truoc khi xu ly.
       const at = dev.tabs.get(dev.activeTabKey);
-      if (at?.vw && at.vh && (at.vw !== dev.cfg.width || at.vh !== dev.cfg.height)) {
+      const p4WeakVideo = isP4WeakWifi(dev) && isP4VideoPage(dev);
+      if (at?.vw && at.vh && (at.vw !== dev.cfg.width || at.vh !== dev.cfg.height) && !p4WeakVideo) {
         imgBuf = await sharp(imgBuf).resize(dev.cfg.width, dev.cfg.height, { fit: 'fill' }).jpeg({ quality: 92, chromaSubsampling: '4:2:0' }).toBuffer();
       }
       const h32 = hash32(imgBuf);
@@ -3680,6 +3702,32 @@ async function flushPending(dev: DeviceSession): Promise<void> {
         return;
       }
       dev.prevFrameHash = h32;
+      // (31/12/2026) P4 Wi-Fi video: Chrome capture TRUC TIEP 512x300 (maxWidth/maxHeight) -> gui nguyen JPEG cho P4
+      // phong x2 bang PPA, KHONG sharp decode/resize/encode tren server (giam CPU ~2 core, tang fps).
+      if (p4WeakVideo && !dev.cfg.rotation) {
+        const capBytes = dev.cfg.maxBytesPerMessage - FRAME_HEADER_BYTES - TILE_HEADER_BYTES;
+        let meta: { width?: number; height?: number } | undefined;
+        try { meta = await sharp(imgBuf).metadata(); } catch { meta = undefined; }
+        const halfW = Math.ceil(dev.cfg.width / 2), halfH = Math.ceil(dev.cfg.height / 2);
+        if (meta?.width && meta?.height && meta.width <= halfW + 2 && meta.height <= halfH + 2 && imgBuf.length <= capBytes) {
+          const iv = Math.max(P4_VIDEO_MIN_INTERVAL_MS, Math.min(180, Math.ceil(imgBuf.length * 1000 / P4_VIDEO_TARGET_BPS)));
+          (dev as unknown as { p4VideoIntervalMs?: number }).p4VideoIntervalMs = iv;
+          const out = {
+            rects: [{ x: 0, y: 0, w: dev.cfg.width, h: dev.cfg.height, data: imgBuf }],
+            isFullFrame: true,
+            encoding: Encoding.JPEG,
+            halfScale: true,
+          };
+          const dl = dev as unknown as Record<string, unknown>;
+          if (!dl.__p4DirectHalfLogged) { dl.__p4DirectHalfLogged = true; console.log(`[half] ${dev.deviceId}: P4 video truc tiep 512x300 (${meta.width}x${meta.height}, ${imgBuf.length} B/khung)`); }
+          metrics.onFrameEncoded(dev.deviceId, out, dev.processor.stats, 0);
+          dev.frameId = (dev.frameId + 1) >>> 0;
+          broadcaster.sendFrameChunked(dev.deviceId, out, dev.frameId, dev.cfg.maxBytesPerMessage);
+          dev.consecutiveFrameErrors = 0;
+          dev.lastProcessedMs = Date.now();
+          return;
+        }
+      }
 
       // ════════════════════════════════════════════════════════════════════
       // (16/09/2026) ĐƯỜNG TẮT: CHUYỂN THẲNG JPEG CỦA CHROME
