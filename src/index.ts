@@ -210,7 +210,12 @@ wss.on("connection", async (ws, req) => {
       unsubscribeDeviceAudio(id);
     }
     // (14/10/2026) Man mat ket noi giua cuoc goi -> ket thuc (firmware cung tu dung mic khi mat WS).
-    if (broadcaster.getClientCount(id) === 0) endCall(id);
+    if (broadcaster.getClientCount(id) === 0) {
+      // (31/12/2026) Dong luon phien Xiaozhi handsfree / PCM TTS dang phat khi man mat WS: truoc day chi endCall
+      // -> call ket thuc nhung live/stream van chay (audio treo, uu tien video mat, reconnect phat tiep giat/lost).
+      try { getXiaozhiService().onDeviceDisconnected(id); } catch { /* ignore */ }
+      endCall(id);
+    }
   });
 
   // ── Tạo/lấy device session (có thể mất vài giây lần đầu) ─────────────────

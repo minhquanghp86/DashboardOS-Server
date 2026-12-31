@@ -787,6 +787,13 @@ export class XiaozhiService {
     ensureDeviceOnlineHook();
     return true;
   }
+  /** (31/12/2026) Man mat WS/offline -> don sach handsfree + PCM TTS dang phat cua man do (goi tu index.ts ws close). */
+  onDeviceDisconnected(dev: string): void {
+    if (!dev) return;
+    if (this.live?.dev === dev) this.stopHandsfree('device-offline');
+    stopPanelCloudPcm(dev);
+  }
+
   stopHandsfree(reason = 'stop'): void {
     const l = this.live; if (!l) return;
     this.live = null;

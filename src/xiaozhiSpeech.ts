@@ -59,7 +59,7 @@ export async function speakPanelFallback(deviceId: string, text: string): Promis
 // qua sendRawPcmToPanel voi nhip 20 ms tu canh: doi 256 ms prebuffer de chong underrun, khong bao gio bo khung.
 const FRAME_BYTES = 640; // 20 ms mono 16 kHz 16-bit
 const SILENCE_FRAME = Buffer.alloc(640);
-const PREBUFFER_BYTES = 3840; // ~120 ms (du 6 khung 20 ms; giam do tre so voi 256 ms, da mo phong khong underrun)
+const PREBUFFER_BYTES = 9600; // (31/12/2026) 3840 -> 9600 (~300 ms): chong giat/mat am khi cloud TTS/WS tre
 
 export class PanelPcmStream {
   private q = Buffer.alloc(0);
@@ -119,7 +119,7 @@ export class PanelPcmStream {
     const nowStart = Date.now();
     if (this.lastSentAt && nowStart - this.lastSentAt > 80) this.gaps80++;
     // Gui 1 khung; neu event loop bi tre (video/Chrome) thi bu them toi da 10 khung (200 ms) ngay de khoi hut bo dem P4.
-    const MAX_CATCHUP = 10;
+    const MAX_CATCHUP = 4; // (31/12/2026) 10 -> 4 khung (80 ms): tranh 1 lan bu qua nhieu lam day ring buffer P4 -> rop tieng
     for (let burst = 0; burst <= MAX_CATCHUP; burst++) {
       if (this.stopped || this.aborted) return;
       if (this.q.length < FRAME_BYTES) {

@@ -185,8 +185,10 @@ export class DeviceBroadcaster {
   /** Dat muc uu tien am thanh cho thiet bi (xem _voicePriority). Khi vao che do thoai, bo hang doi video cu. */
   public setVoicePriority(id: string, level: number): void {
     const lv = Math.max(0, Math.min(2, Math.round(level)));
-    if (lv <= 0) this._voicePriority.delete(id);
-    else {
+    if (lv <= 0) {
+      this._voicePriority.delete(id);
+      this._lastVideoSent.delete(id);
+    } else {
       this._voicePriority.set(id, lv);
       const st = this._state.get(id);
       if (st) st.queue = st.queue.filter((q) => q.frameId < 0);   // giu CurrentURL/control, bo frame hinh dang cho
@@ -200,9 +202,12 @@ export class DeviceBroadcaster {
     if (!peers || peers.size === 0 || data.rects.length === 0) return;
     const prio = this._voicePriority.get(id) ?? 0;
     if (prio > 0) {
+      // (31/12/2026) P4 bao audio Xiaozhi giat/mat am: giam manh video khi dang thoai/TTS de WS khong xep frame JPEG
+      // lon truoc khung PCM 20 ms. Truoc day 140ms/8KB (thoai) va 300ms/4KB (TTS) van gay nghen WiFi/heap P4.
+      // Nay thoai ~1,3 fps (750ms, backlog <=2KB), TTS ~0,5 fps (2000ms, backlog <=512B) — uu tien tuyet doi audio.
       const now = Date.now();
-      const minMs = prio >= 2 ? 300 : 140;
-      const cap = prio >= 2 ? 4096 : 8192;
+      const minMs = prio >= 2 ? 2000 : 750;
+      const cap = prio >= 2 ? 512 : 2048;
       const last = this._lastVideoSent.get(id) ?? 0;
       if (now - last < minMs || this.backlogBytes(id) > cap) return;
       this._lastVideoSent.set(id, now);

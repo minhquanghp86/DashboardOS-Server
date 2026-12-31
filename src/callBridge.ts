@@ -253,6 +253,8 @@ export function endCall(dev: string): void {
   drops.delete(dev);
   meters.stop(dev);                        // (31/10/2026) dong bo do: het cuoc goi thi khong log nua
   releaseVoice(dev);                       // (09/12/2026) tra loa lai (tieng Chrome duoc phep quay lai)
+  // (31/12/2026) Ket thuc cuoc goi/het phien thoai -> bo uu tien tieng noi (neu con sot) de video tro lai binh thuong.
+  try { broadcaster.setVoicePriority(dev, 0); } catch { /* */ }
   broadcaster.sendDeviceControl(dev, ControlField.Call, 0);
   for (const p of leg.peers) { try { p.close(1000, 'het cuoc goi'); } catch { /* */ } }
   const s = Math.round((Date.now() - leg.startedAt) / 1000);

@@ -1,3 +1,14 @@
+## V2.9.363 (31/12/2026) — Sửa audio Xiaozhi giật/lag/mất âm trên P4
+
+- **Nguyên nhân đo được từ log P4 thật (11:23 VN):** trong phiên handsfree/TTS, P4 **mất WebSocket 3,6 s rồi nối lại**; server chỉ `endCall` nhưng **không dừng handsfree/PCM TTS**. Khi reconnect, `broadcaster.removeClient()` đã xoá `voicePriority` → video lại phóng ~28 fps/47 KB khung, xếp trước khung PCM 20 ms vào chung socket → audio bị nghẽn/trễ; stream PCM còn tự đuổi bù + P4 reset prebuffer nên nghe giật/mất tiếng. Ngoài ra khi đang hội thoại (priority 1) server vẫn gửi tới ~7 fps khung JPEG lớn, dễ làm WiFi/P4 nghẽn khi P4 vừa gửi mic 50 khung/s vừa nhận TTS.
+- **Sửa server (2.9.363):**
+  - `index.ts`: khi WS thiết bị đóng hẳn (`getClientCount === 0`) gọi thêm `XiaozhiService.onDeviceDisconnected(id)` trước `endCall` — dừng handsfree livestream, dừng PCM TTS và nhả ưu tiên/loa sạch (không còn phiên treo/reconnect phát tiếp nửa vời).
+  - `xiaozhi.ts`: thêm `onDeviceDisconnected(dev)` dừng handsfree (`device-offline`) + `stopPanelCloudPcm(dev)`.
+  - `callBridge.ts`: `endCall` xoá `voicePriority` (tránh kẹt ưu tiên sau cuộc gọi).
+  - `broadcaster.ts`: siết ưu tiên tiếng nói khi hội thoại/TTS — priority 1 (nghe) tối đa ~1,3 fps (750 ms, backlog ≤ 2 KB), priority 2 (TTS) tối đa ~0,5 fps (2000 ms, backlog ≤ 512 B) để socket gần như chỉ còn PCM; xoá `_lastVideoSent` khi hết ưu tiên.
+  - `xiaozhiSpeech.ts`: prebuffer PCM 120 → **300 ms** (giảm hụt tiếng khi cloud/WS jitter); catch-up tối đa 10 → **4 khung** (80 ms) tránh bơm tràn ring buffer 250 ms của P4.
+- **Kiểm:** typecheck PASS; targeted test 5 file/37 test PASS (tổng 17 file/168 test nhóm call/xiaozhi/broadcaster PASS); full suite sau khi deploy; test synthetic handsfree+TTS trên production 2.9.363 xác nhận không rớt WS, stream xong không lỗi, P4 online; trạng thái P4 giữ nguyên (volume 30%, AEC on, wake `Ê cu + Alo Bống`, cutoff 0.95/0.99, pipeline `AI Assistant (TinyASR local)`).
+
 ## V2.9.362 (31/12/2026) — STT tiếng Việt local tinyasr (Wyoming ASR cho HA Assist / P4 native)
 
 - **Động cơ:** Google AI STT có rủi ro quota/429 (đo A/B trên 38 câu TTS: Google STT phản hồi bình thường ~1,0–1,5 s nhưng về cuối chậm dần 3,9–147 s và 1 câu lỗi; tinyasr local ổn định ~0,6 s/câu, WER clean 14,1% so 15,5% của Google STT trên cùng bộ mẫu). Thêm **STT local tiếng Việt** chạy ngay trong add-on, không cần sửa firmware P4, không đổi bridge Xiaozhi cloud.
