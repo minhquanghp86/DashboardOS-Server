@@ -62,7 +62,7 @@ import { holdVoice, releaseVoice, sendPanelAudio, type AudioSource } from './aud
 import { subscribeLiveFrames } from './camProxy.js';
 import { isDoor, subscribeDoorFrames } from './door.js';
 import { isCallParty, isWebSource, subscribeWebFrames, videoAllowed, videoSourceOf } from './calls.js';
-import { broadcaster, connectedScreens, refreshDeviceDisplayWhenIdle } from './deviceManager.js';
+import { broadcaster, connectedScreens } from './deviceManager.js';
 import { isLanBrowser, isLoopback } from './requestOrigin.js';
 import { ControlField } from './protocol.js';
 
@@ -253,8 +253,6 @@ export function endCall(dev: string): void {
   drops.delete(dev);
   meters.stop(dev);                        // (31/10/2026) dong bo do: het cuoc goi thi khong log nua
   releaseVoice(dev);                       // (09/12/2026) tra loa lai (tieng Chrome duoc phep quay lai)
-  // (31/12/2026) Ket thuc cuoc goi/het phien thoai -> bo uu tien tieng noi (neu con sot) de video tro lai binh thuong.
-  try { broadcaster.setVoicePriority(dev, 0); } catch { /* */ }
   broadcaster.sendDeviceControl(dev, ControlField.Call, 0);
   for (const p of leg.peers) { try { p.close(1000, 'het cuoc goi'); } catch { /* */ } }
   const s = Math.round((Date.now() - leg.startedAt) / 1000);
@@ -281,9 +279,7 @@ export function onMicFrame(dev: string, buf: Buffer): void {
   // (13/12/2026) Nhanh man <-> man (chuong cong) di `raw`: day khong phai chieu "P4 -> dien thoai" nen khong qua
   // voice switch (cat loi noi cua nguoi dung trong nha la vo nghia voi mot cap thiet bi cung phong).
   if (leg.link && leg.link !== dev && !leg.muted && calls.has(leg.link)) sendToSpeaker(leg.link, raw);
-  // (30/12/2026) listener noi bo (Xiaozhi handsfree VAD/encode, loop test) nhan mic RAW: khong bi half-duplex cat 20 dB
-  // khi loa dang phat TTS/cuoc goi -> khong lam giam do nhay mic.
-  for (const f of leg.listeners) f(raw, at);
+  for (const f of leg.listeners) f(pcm, at);
 }
 
 /** (14/10/2026) Noi tieng hai chieu giua hai thiet bi DANG trong cuoc goi (man <-> chuong cong). */
@@ -322,30 +318,6 @@ export interface SpeakerOpts {
  */
 export function sendFrameToDevice(dev: string, frame: Buffer, src: AudioSource = 'speaker'): boolean {
   return sendPanelAudio(dev, frame, src);
-}
-
-/**
- * (30/12/2026) Gui MOT khung PCM mono 16 kHz 20 ms (640 B) ra loa man, bo qua AGC/EQ/half-duplex va FramePacer.
- * Dung cho TTS cloud streaming cua Xiaozhi: nguoi goi tu nhip 20 ms va tu xu ly backpressure (khong bi half-duplex
- * cat 12 dB khi mic P4 nghe thay loa, khong bi FramePacer maxQueue 5 khung lam mat tieng).
- */
-/** Dat muc uu tien am thanh cho man (0 thuong, 1 dang hoi thoai, 2 dang phat TTS) — xem broadcaster.ts. */
-export function setPanelVoicePriority(dev: string, level: 0 | 1 | 2): void {
-  try {
-    const prev = broadcaster.getVoicePriority(dev);
-    broadcaster.setVoicePriority(dev, level);
-    // (31/12/2026) Trong luc thoai/TTS video bi bo hoan toan; khi ve 0 phai ve lai khung moi nhat de man khong ket UI cu.
-    if (prev > 0 && level === 0) refreshDeviceDisplayWhenIdle(dev);
-  } catch { /* */ }
-}
-
-const VOICE_FRAME_ENABLED = !/^(0|off|false|no)$/i.test((process.env.CCR_XZ_VOICE_FRAME ?? '').trim());
-export function sendRawPcmToPanel(dev: string, monoPcm: Buffer): boolean {
-  if (!dev || !monoPcm?.length) return false;
-  const wire = speakerWire(dev, monoPcm);
-  // VoiceFrame=14 (kenh mixer voice rieng khong ducking, firmware >= fw-2026-12-30-voice). Rollback firmware cu:
-  // dat option xiaozhi_voice_frame: false (env CCR_XZ_VOICE_FRAME=0) -> gui AudioFrame=7 nhu truoc.
-  return sendPanelAudio(dev, wire, 'speaker', VOICE_FRAME_ENABLED);
 }
 
 /**

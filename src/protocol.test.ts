@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 import { describe, expect, it } from "vitest";
-import { ControlField, assistControlValue, buildAudioFramePacket, buildDeviceControlPacket, buildVoiceFramePacket, parseDeviceStatePacket, CURRENTURL_HEADER_BYTES, Encoding, FLAG_HALF_SCALE, FLAG_IS_FULL_FRAME, FLAG_LAST_OF_FRAME, MsgType, buildCurrentURLPacket, buildFramePackets, buildSetDisplayURLPacket, parseFrameHeader } from "./protocol.js";
+import { ControlField, assistControlValue, buildDeviceControlPacket, parseDeviceStatePacket, CURRENTURL_HEADER_BYTES, Encoding, FLAG_HALF_SCALE, FLAG_IS_FULL_FRAME, FLAG_LAST_OF_FRAME, MsgType, buildCurrentURLPacket, buildFramePackets, buildSetDisplayURLPacket, parseFrameHeader } from "./protocol.js";
 
 describe("giao thức khung — cờ nửa độ phân giải (24/09/2026)", () => {
   const rect = { x: 0, y: 0, w: 1024, h: 600, data: Buffer.alloc(20_000, 7) };
@@ -88,18 +88,5 @@ describe("chế độ nút Trợ lý — assistControlValue (24/12/2026)", () =>
     expect(assistControlValue(null)).toBe(0);
     expect(assistControlValue(undefined)).toBe(0);
     expect(assistControlValue(9)).toBe(1);
-  });
-});
-
-describe("VoiceFrame — kênh giọng trợ lý riêng khỏi ducking (30/12/2026)", () => {
-  it("AudioFrame mặc định type 7; VoiceFrame type 14, cùng PCM 16k mono", () => {
-    const pcm = Buffer.from([1, 2, 3, 4]);
-    const a = buildAudioFramePacket(pcm);
-    expect(a.readUInt8(0)).toBe(MsgType.AudioFrame);
-    const v = buildVoiceFramePacket(pcm);
-    expect(v.readUInt8(0)).toBe(MsgType.VoiceFrame);
-    expect(v.readUInt8(0)).toBe(14);
-    expect(v.readUInt8(1)).toBe(1);
-    expect(v.subarray(2).equals(pcm)).toBe(true);
   });
 });

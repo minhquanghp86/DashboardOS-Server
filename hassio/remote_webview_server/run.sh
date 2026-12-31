@@ -79,15 +79,6 @@ export CCR_CALL_RATE8K="$(get_opt call_rate8k "false")"
 # dang noi, cat 12 dB chieu dien thoai -> loa man khi tieng trong phong dang hon. 'false' -> tat (A/B).
 # Kem theo: khi BAT, AGC dung muc nham -14 dBFS / gain toi da +24 dB (thay vi -16 / +12).
 export CCR_CALL_HALFDUPLEX="$(get_opt call_halfduplex "true")"
-# (30/12/2026) VoiceFrame=14 cho Xiaozhi (kenh mixer rieng khong bi announcement ducking; firmware >= fw-2026-12-30-voice).
-# false = gui AudioFrame=7 nhu cu (khi rollback firmware cu).
-export CCR_XZ_VOICE_FRAME="$(get_opt xiaozhi_voice_frame "true")"
-# (31/12/2026) STT local tinyasr (src/tinyasr/server.ts) — tien trinh rieng, cung port Wyoming 10300 + health 10301.
-export TINYASR_ENABLED="$(get_opt tinyasr_stt "true")"
-export TINYASR_PORT="$(get_opt tinyasr_port "10300")"
-export TINYASR_HEALTH_PORT="$(get_opt tinyasr_health_port "10301")"
-export TINYASR_MODEL_DIR="${TINYASR_MODEL_DIR:-/data/tinyasr/models}"
-export TINYASR_WASM="${TINYASR_WASM:-/app/assets/tinyasr/tinyasr.wasm}"
 # (27/09/2026) Link album Google Photos chia se cho khung anh (chinh duoc ca o Cai dat tren man hinh).
 export GPHOTOS_ALBUM="$(get_opt gphotos_album "")"
 export USER_DATA_DIR="$(get_opt user_data_dir "/data/pw-data")"
@@ -113,24 +104,4 @@ else
   echo "[WARNING] Google Chrome not found, H.264 may not work!"
 fi
 
-# (31/12/2026) Khoi dong tien trinh Wyoming STT local (tinyasr WASM) o nen; neu chet tu khoi dong lai sau 2 s.
-# Model khong nam trong image (o /data/tinyasr/models, tai bang scripts/setup-tinyasr-models.sh). Khong co model ->
-# bo qua, DashboardOS van chay binh thuong; khong anh huong Chrome/WS/audio.
-if [ "$TINYASR_ENABLED" = "true" ]; then
-  if [ -f "$TINYASR_WASM" ] \
-     && { [ -f "$TINYASR_MODEL_DIR/vi.tzf.gz" ] || [ -f "$TINYASR_MODEL_DIR/vi.tzf" ]; } \
-     && { [ -f "$TINYASR_MODEL_DIR/silero_vad.onnx.gz" ] || [ -f "$TINYASR_MODEL_DIR/silero_vad.onnx" ]; }; then
-    echo "[remote-webview] tinyasr Wyoming STT: :${TINYASR_PORT} (health :${TINYASR_HEALTH_PORT}), model ${TINYASR_MODEL_DIR}"
-    (
-      while true; do
-        node dist/tinyasr/server.js
-        code=$?
-        echo "[tinyasr] tien trinh thoat (code=${code}), khoi dong lai sau 2s"
-        sleep 2
-      done
-    ) &
-  else
-    echo "[remote-webview] tinyasr_stt bat nhung thieu model trong ${TINYASR_MODEL_DIR} hoac ${TINYASR_WASM} — bo qua (tai model: scripts/setup-tinyasr-models.sh)"
-  fi
-fi
 exec node dist/index.js

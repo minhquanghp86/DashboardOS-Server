@@ -102,7 +102,7 @@ export function scalePcm(frame: Buffer, gain: number): Buffer {
  * Tra `false` = KHONG gui (man dang giu tieng nguoi ma nguon la tieng Chrome / socket tu choi) — dung nhu
  * `broadcaster.sendAudioFrame()`, nen bo dem nhip van dem dung `dropped`.
  */
-export function sendPanelAudio(dev: string, frame: Buffer, src: AudioSource = 'speaker', voice = false): boolean {
+export function sendPanelAudio(dev: string, frame: Buffer, src: AudioSource = 'speaker'): boolean {
   const now = Date.now();
   let outFrame = frame;
   // (01/11/2026) Tieng Chrome/PulseAudio chi gui khi duoc BAT TUONG MINH (CCR_MIRROR_AUDIO=1).
@@ -120,7 +120,7 @@ export function sendPanelAudio(dev: string, frame: Buffer, src: AudioSource = 's
   } else {
     lastVoiceAt.set(dev, now);
   }
-  const ok = broadcaster.sendAudioFrame(dev, outFrame, voice) !== false;
+  const ok = broadcaster.sendAudioFrame(dev, outFrame) !== false;
   if (ok) { frames[src]++; bytes[src] += outFrame.length; }
   if (!winStart) winStart = now;
   armTimer();

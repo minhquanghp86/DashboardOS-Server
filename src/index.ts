@@ -18,9 +18,7 @@ import { camFetch, handleCamLive, handleCamProxy, noteCameraHost, setLiveStallHo
 import { handleGo2rtcHttp, handleGo2rtcUpgrade } from './go2rtcProxy.js';
 import { handleFileManager, setFileManagerHooks } from './fileManager.js';
 import { handleChatApi, requestOpenConv, setChatHooks, unreadForScreen } from './chat.js';
-// (30/12/2026) GĐ1 Xiaozhi cloud — app Trợ lý Xiaozhi (audio Opus end-to-end, khong server local).
-import { getXiaozhiService, handleXiaozhiApi } from './xiaozhi.js';
-import { castUrlToDevices, chatChanged, connectedScreens, isMediaPlaying, isUserViewing, setChatUnreadProvider, setNoticeArgHook, setXiaozhiWakeHook, setXiaozhiUrlHook, syncSoundToDevice } from './deviceManager.js';
+import { castUrlToDevices, chatChanged, connectedScreens, isMediaPlaying, isUserViewing, setChatUnreadProvider, setNoticeArgHook, syncSoundToDevice } from './deviceManager.js';
 import { handleAlarmApi } from './alarms.js';
 import { handlePushApi, initPush } from './push.js';
 import { getRegistry, haFetch, haGetRaw, callService, getSettingsView } from './haSettings.js';
@@ -210,12 +208,7 @@ wss.on("connection", async (ws, req) => {
       unsubscribeDeviceAudio(id);
     }
     // (14/10/2026) Man mat ket noi giua cuoc goi -> ket thuc (firmware cung tu dung mic khi mat WS).
-    if (broadcaster.getClientCount(id) === 0) {
-      // (31/12/2026) Dong luon phien Xiaozhi handsfree / PCM TTS dang phat khi man mat WS: truoc day chi endCall
-      // -> call ket thuc nhung live/stream van chay (audio treo, uu tien video mat, reconnect phat tiep giat/lost).
-      try { getXiaozhiService().onDeviceDisconnected(id); } catch { /* ignore */ }
-      endCall(id);
-    }
+    if (broadcaster.getClientCount(id) === 0) endCall(id);
   });
 
   // ── Tạo/lấy device session (có thể mất vài giây lần đầu) ─────────────────
@@ -267,7 +260,7 @@ setLiveStallHook(async (dev: string) => {
 const STATIC_PAGES = ['no-url.html', 'cam.html', 'camera.html', 'weather.html', 'cams.html', 'calendar.html', 'radio.html', 'timer.html', 'lunar.js',
   'launcher-config.html', 'os-home.html', 'ui.css', 'ui.js', 'settings.html', 'rooms.html', 'todo.html', 'remote.html', 'photos.html', 'today.html', 'board.html', 'doorbell.html',
   // (01/10/2026) Thu vien / Tep (the SD cua P4), Tin nhan noi bo, bieu tuong dung chung.
-  'files.html', 'chat.html', 'icons.js', 'alarm.html', 'xiaozhi.html',
+  'files.html', 'chat.html', 'icons.js', 'alarm.html',
   // (27/10/2026) Trang Dieu khien bao thuc tu Dashboard (chon man -> trinh Bao thuc cua man do).
   'alarm-ctl.html',
   // (07/10/2026) IPTV (src/iptv.ts). (08/10/2026) Su kien camera Frigate (src/frigate.ts).
@@ -505,8 +498,6 @@ function handleRequest(req: IncomingMessage, res: ServerResponse): void {
   // (09/10/2026) Lich iCal (Google...) cho widget / trang Hom nay — src/calendarSource.ts.
   if (handleCalendarApi(req, res, routeUrl)) return;
   if (handleChatApi(req, res, routeUrl)) return;
-  // (30/12/2026) Xiaozhi cloud audio bridge: /xz/* (voice, activation, audio TTL, ...).
-  if (handleXiaozhiApi(req, res, routeUrl)) return;
   if (handleAlarmApi(req, res, routeUrl, () => connectedScreens().map((s) => ({
     id: s.id, name: screenNameOf(s.id) || `Màn hình ${s.w}×${s.h}`, spk: s.spk })))) return;
 
@@ -646,9 +637,6 @@ setChatHooks({
   camFetch,
 });
 setNoticeArgHook((device, app, arg) => { if (app === 'chat') requestOpenConv(device, arg); else if (app === 'doorlog') requestOpenLog(device, arg); });
-// (30/12/2026) GĐ5: P4 bao wake 'Alo Bống' -> server mo phien hoi thoai khong nut (call mic + VAD + cloud).
-setXiaozhiWakeHook((deviceId) => { try { const ok = getXiaozhiService().startHandsfree(deviceId, 'wake'); if (!ok) console.warn(`[xiaozhi] ${deviceId}: khong bat duoc handsfree`); } catch (e) { console.warn(`[xiaozhi] ${deviceId}: handsfree loi: ${(e as Error).message}`); } });
-setXiaozhiUrlHook((deviceId, url) => { try { getXiaozhiService().onDeviceUrl(deviceId, url); } catch { /* */ } });
 setChatUnreadProvider(unreadForScreen);
 setFileManagerHooks({ mediaBusy: (device) => isMediaPlaying(device), screenName: (id) => screenNameOf(id) || id });
 // (13/10/2026) The IPTV (trang Dashboard): nut "phat tren man" — o chon man + gui lenh phat kenh (xem src/iptv.ts).

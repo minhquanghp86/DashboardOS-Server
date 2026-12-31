@@ -315,16 +315,6 @@ export function requestFullFrameFor(dev: DeviceSession): void {
   dev.processor.requestFullFrame();
   dev.prevFrameHash = -1;
 }
-/** (31/12/2026) Sau khi ket thuc thoai/TTS (video bi tam an de uu tien am thanh) -> ve lai dung man hinh moi nhat. */
-export function refreshDeviceDisplayWhenIdle(deviceId: string): void {
-  const t = setTimeout(() => {
-    const d = devices.get(deviceId);
-    if (!d || broadcaster.getVoicePriority(deviceId) > 0) return;
-    requestFullFrameFor(d);
-    nudgeRepaintAsync(d.cdp).catch(() => { });
-  }, 150);
-  t.unref?.();
-}
 
 /**
  * (30/09/2026) HA CHAT LUONG SCREENCAST KHI PHAT VIDEO. Thiet bi goi nho (P4: 32 KB < 128 KB) truoc day LUON nhan
@@ -345,14 +335,6 @@ function videoScreencastQuality(dev: DeviceSession, fps: number, nowMs: number):
   if (!tab || !tab.screencastOn || dev.cfg.rotation || PASSTHROUGH_MIN_FPS <= 0) return;
   // (27/10/2026) Nguoi dung dat chat luong -> ap cho MOI khung (ca tinh lan video), khong con nguong 128 KB.
   const effQ = effectiveJpegQuality(dev);
-  if (isLightUiPage(dev)) {
-    const shoQ = Math.min(effQ, lightUiJpegQuality(dev));
-    if (tab.scQuality !== shoQ && nowMs >= (dev.lowqBackoffUntil ?? 0)) {
-      setScreencastQuality(dev, tab, shoQ, isChatLikePage(dev) ? 'chat nhe' : 'p4 ui nhe');
-    }
-    if (dev.lowqTimer) { clearTimeout(dev.lowqTimer); dev.lowqTimer = undefined; }
-    return;
-  }
   const base = dev.qualityOverride != null
     ? effQ
     : (dev.cfg.maxBytesPerMessage >= 131072 ? dev.cfg.jpegQuality : SCREENCAST_JPEG_QUALITY);
@@ -492,44 +474,6 @@ const HALF_AFTER_TOUCH_MS = Math.max(0, parseInt(process.env.HALF_AFTER_TOUCH_MS
 const INTERACTION_BOOST_MS = Math.max(0,
   parseInt(process.env.CCR_INTERACTION_BOOST_MS ?? '2000', 10) || 0
 );
-// (31/12/2026) Trang chat text (xiaozhi.html / chat.html) tren P4: khong the phat 20-30 fps khung full 40 KB khi vuot
-// (vuot 0,8-1,2 MB/s > WiFi P4 ~0,7 MB/s -> ton dong, rot khung, cam giac lag). Dat ho so nhe rieng:
-// JPEG ~22 (tile diff nửa trái ~18,5 KB), nhip tối đa ~10,5 fps (95 ms), bỏ interaction boost 33 ms,
-// high-water 96 KB, tắt passthrough full-frame cho trang chat.
-const CHAT_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_CHAT_MIN_INTERVAL_MS ?? '95', 10) || 95);
-const CHAT_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_CHAT_JPEG_QUALITY ?? '22', 10) || 22));
-const CHAT_HIGH_WATER_BYTES = Math.max(32_768, parseInt(process.env.CCR_CHAT_HIGH_WATER ?? '65536', 10) || 65536);
-// (31/12/2026) P4 man hinh 1024x600 WiFi: trang Home HA/Shell 30 fps x 28 KB (~840 KB/s) lam CPU P4/ngat I2S mic ->
-// wake word truot, UI ton dong 130-190 KB. Ap ho so nhe cho MOI trang UI (tru video/camera/call): tile diff q22, ~10 fps,
-// high-water 64 KB. Ngan sach ~170-190 KB/s, duoi bang thong WiFi P4 ~200 KB/s.
-const P4_UI_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_UI_MIN_INTERVAL_MS ?? '100', 10) || 100);
-const P4_UI_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_UI_JPEG_QUALITY ?? '22', 10) || 22));
-const P4_UI_HIGH_WATER_BYTES = Math.max(32_768, parseInt(process.env.CCR_P4_UI_HIGH_WATER ?? '81920', 10) || 81920);
-const P4_HEAVY_KINDS = new Set(['youtube', 'yttv', 'iptv', 'media', 'music', 'tiktok', 'vtvgo', 'phim', 'camera', 'call', '__doorbell', 'doorbell']);
-// (31/12/2026) Man hinh khoa/chuyen anh 13-14 fps (hieu ung flip 1,8 s) lam P4 ton dong 100-160 KB MOI 30 s ca khi idle,
-// xong ngay luc nguoi dung vua vuot mo khoa la den lag. Khi dang man hinh khoa/cho va khong cham (khong tuong tac) chi
-// gui toi da 1 khung/giay (du cho dong ho / doi anh); co cham/vuot thi tra lai nhip binh thuong de mo khoa muot.
-const SAVER_IDLE_MIN_INTERVAL_MS = Math.max(250, parseInt(process.env.CCR_SAVER_IDLE_MIN_INTERVAL_MS ?? '1000', 10) || 1000);
-function isChatLikePage(dev: DeviceSession): boolean {
-  const tab = dev.tabs.get(dev.activeTabKey);
-  const u = tab?.url || dev.url || '';
-  return /\/(?:xiaozhi|chat)\.html(?:[?#]|$)/i.test(u);
-}
-function isLightUiPage(dev: DeviceSession): boolean {
-  if (isChatLikePage(dev)) return true;
-  if (dev.cfg.width !== 1024 || dev.cfg.height !== 600) return false;
-  const tab = dev.tabs.get(dev.activeTabKey);
-  return !!tab && !P4_HEAVY_KINDS.has(tab.kind);
-}
-function lightUiIntervalMs(dev: DeviceSession): number {
-  return isChatLikePage(dev) ? CHAT_MIN_INTERVAL_MS : P4_UI_MIN_INTERVAL_MS;
-}
-function lightUiJpegQuality(dev: DeviceSession): number {
-  return isChatLikePage(dev) ? CHAT_JPEG_QUALITY : P4_UI_JPEG_QUALITY;
-}
-function lightUiHighWater(dev: DeviceSession): number {
-  return isChatLikePage(dev) ? CHAT_HIGH_WATER_BYTES : P4_UI_HIGH_WATER_BYTES;
-}
 
 // (17/09/2026) KHOI DONG THAN TRONG.
 //
@@ -1581,13 +1525,6 @@ function noticesOf(id: string): NoticeStore {
 // mot cuoc tro chuyen tu mat khi man hinh do da doc het (mo cuoc tro chuyen trong ung dung Tin nhan) hoac cuoc do bi xoa.
 type ChatUnread = (deviceId: string) => { total: number; byConv: Record<string, number> };
 let chatUnread: ChatUnread = () => ({ total: 0, byConv: {} });
-// (30/12/2026) GĐ5: firmware bao wake "Alo Bống" qua voice_state text 'xz_wake' -> mo app Xiaozhi + bat handsfree.
-let xiaozhiWakeHook: ((deviceId: string) => void) | null = null;
-export function setXiaozhiWakeHook(fn: ((deviceId: string) => void) | null): void { xiaozhiWakeHook = fn; }
-// (30/12/2026) Bao khi URL active cua man doi -> Xiaozhi dong phien handsfree neu roi app xiaozhi.html.
-let xiaozhiUrlHook: ((deviceId: string, url: string) => void) | null = null;
-export function setXiaozhiUrlHook(fn: ((deviceId: string, url: string) => void) | null): void { xiaozhiUrlHook = fn; }
-
 export function setChatUnreadProvider(fn: ChatUnread): void { chatUnread = fn; }
 /** Goi sau moi thay doi cua Tin nhan: don bao tin nhan da doc + cap nhat so dem (man hinh cho, chuong, bieu tuong). */
 export function chatChanged(): void {
@@ -2305,7 +2242,7 @@ function resolveAppSpec(dev: DeviceSession, key: string): { kind: string; label:
   // nho kenh xem cuoi rieng tung man hinh.
   // (09/10/2026) + Camera / Thu vien / Quan ly file: nha nhieu P4 — trang gui ?rwvdev de dung camera CUA man nay (camProxy).
   // (14/10/2026) + Media: the nho CUA man nay, bai dang nghe nho theo man, an loa cua chinh man trong "Phát trên".
-  if (key === 'chat' || key === 'alarm' || key === 'iptv' || key === 'camera' || key === 'gallery' || key === 'files' || key === 'media' || key === 'call' || key === 'doorlog' || key === 'xiaozhi') {
+  if (key === 'chat' || key === 'alarm' || key === 'iptv' || key === 'camera' || key === 'gallery' || key === 'files' || key === 'media' || key === 'call' || key === 'doorlog') {
     // (24/10/2026) Camera: truyen goc xoay xuong trang de xoay noi dung video cho dung chieu
     // (khung anh da duoc server xoay; video la luong ngang co dinh nen phai bu -rot trong trang).
     const q = app.url.includes('?') ? '&' : '?';
@@ -2483,27 +2420,8 @@ export function repaintRect(dev: DeviceSession, x: number, y: number, w: number,
  */
 export function onDeviceEvent(dev: DeviceSession, kind: number, value: number, text: string): void {
   if (kind === DeviceEventKind.Voice) {
-    if (text === 'xz_wake') {
-      // (30/12/2026) GĐ5 Mức B: P4 vừa nghe "Alo Bống" — mở app Trợ lý Xiaozhi + bật phiên không nút (server dùng call mic).
-      // (31/12/2026) Log VO DIEU KIEN (truoc day chi thay qua [saver] khi man khoa): truy vet ro wake word vs nut UI/API.
-      console.log(`[xiaozhi] ${dev.deviceId}: nhan xz_wake tu firmware (wake word) -> mo app + handsfree`);
-      noteActivity(dev, 'danh thuc xiaozhi');
-      dev.locked = false; setSaver(dev, false); dev.lastTouchMs = Date.now();
-      openApp(dev, 'xiaozhi').catch((e: unknown) => console.warn(`[xiaozhi] mo app loi:`, (e as Error).message));
-      try { xiaozhiWakeHook?.(dev.deviceId); } catch (e) { console.warn('[xiaozhi] wake hook loi:', (e as Error).message); }
-      return;
-    }
     const s = Math.min(4, value);
     dev.voice = { s, t: text, at: Date.now() };
-    // (31/12/2026) Tro ly native HA (wake E cu/OK Nabu...): uu tien audio nhu Xiaozhi — dang nghe/xu ly (1) gui video thua,
-    // dang tra loi TTS (3) bo video; xong/loi (0/4) ve binh thuong + ve lai UI hien tai.
-    const prevVp = broadcaster.getVoicePriority(dev.deviceId);
-    if (s === 1 || s === 2) broadcaster.setVoicePriority(dev.deviceId, 1);
-    else if (s === 3) broadcaster.setVoicePriority(dev.deviceId, 2);
-    else if (prevVp > 0) {
-      broadcaster.setVoicePriority(dev.deviceId, 0);
-      refreshDeviceDisplayWhenIdle(dev.deviceId);
-    }
     if (s !== VoiceState.Idle) noteActivity(dev, 'tro ly giong noi');
     const names = ['xong', 'dang nghe', 'dang xu ly', 'tra loi', 'loi'];
     console.log(`[voice] ${dev.deviceId}: ${names[s]}${text ? ` "${text.slice(0, 120)}"` : ''}`);
@@ -3134,23 +3052,9 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
       const interacting = INTERACTION_BOOST_MS > 0
         && dev.lastInputMs != null
         && (now - dev.lastInputMs) < INTERACTION_BOOST_MS;
-      let effInterval = interacting
+      const effInterval = interacting
         ? dev.cfg.minFrameInterval
         : (dev.tunedMinFrameIntervalMs ?? dev.cfg.minFrameInterval);
-      if (isLightUiPage(dev)) {
-        // Khong boost 33 ms khi vuot: giu nhip nhe on dinh (chat 95 ms; P4 UI 100 ms); backlog cao thi ha ~5 fps.
-        const back = broadcaster.backlogBytes(dev.deviceId);
-        const baseIv = lightUiIntervalMs(dev);
-        effInterval = Math.max(effInterval, baseIv);
-        if (back > lightUiHighWater(dev) * 0.8) effInterval = Math.max(effInterval, baseIv * 2);
-      }
-      if (dev.saverOn && !interacting) {
-        effInterval = Math.max(effInterval, SAVER_IDLE_MIN_INTERVAL_MS);
-      }
-      if (broadcaster.getVoicePriority(dev.deviceId) === 1) {
-        // (31/12/2026) Dang nghe/hoi thoai: thua khung (~5 fps) de trang mo ngay, khong bo het video.
-        effInterval = Math.max(effInterval, 200);
-      }
       const delay = Math.max(0, effInterval - (Number.isFinite(since) ? since : 0));
       dev.throttleTimer = setTimeout(() => flushPending(dev), delay);
     }
@@ -3301,7 +3205,6 @@ function handleTabNavigation(dev: DeviceSession, tab: Tab, url: string | undefin
   if (dev.activeTabKey !== tab.key || dev.url === url) return;
   noteActivity(dev, 'trang dieu huong');
   dev.url = url;
-  try { xiaozhiUrlHook?.(dev.deviceId, url); } catch { /* */ }
   broadcaster.sendCurrentURL(dev.deviceId, url);
   metrics.onNavigate(dev.deviceId, url);
   console.log(`[device] ${dev.deviceId}: URL doi thanh ${url} (tab "${tab.key}")`);
@@ -3652,14 +3555,6 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       const b64 = dev.pendingB64;
       dev.pendingB64 = undefined;
       if (!b64) return;
-      // (31/12/2026) Dang thoai/TTS (broadcaster voicePriority > 0): bo khung video ngay tu day, khong decode/encode
-      // (khong de Chrome/sharp chiem CPU va khong gui JPEG lon lam nghen WS/audio P4). Het thoai se co khung moi.
-      const vp = broadcaster.getVoicePriority(dev.deviceId);
-      if (vp >= 2) {
-        metrics.onFrameSkipped(dev.deviceId);
-        dev.lastProcessedMs = Date.now();
-        return;
-      }
 
       // (17/09/2026) ÁP LỰC NGƯỢC — bỏ khung khi thiết bị chưa tiêu hoá kịp.
       //
@@ -3673,9 +3568,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       // (17/12/2026) Wi-Fi P4: hạ trần tồn đọng gửi xuống 128 KB (LAN vẫn 192 KB) để bớt độ trễ xếp hàng khi
       // đường truyền 2,4 GHz có mất gói/spike; adaptive cũng thấy tồn đọng sớm hơn (maxBacklogBytes 128 KB).
       const isWifiDev = dev.sb?.nw?.k === 'wifi';
-      const highWater = isLightUiPage(dev)
-        ? Math.min(tuning().wsHighWaterBytes ?? lightUiHighWater(dev), lightUiHighWater(dev))
-        : (tuning().wsHighWaterBytes ?? (isWifiDev ? 131_072 : WS_HIGH_WATER_BYTES));
+      const highWater = tuning().wsHighWaterBytes ?? (isWifiDev ? 131_072 : WS_HIGH_WATER_BYTES);
       // (01/10/2026) NGHEN -> NUA DO PHAN GIAI (chi thiet bi half=1: P4). Do that 01/10 sang: YouTube thuong khung day du
       // ~42 KB, WiFi P4 yeu di -> ton dong 200 -> 934 KB, ping P4 2 s, WebSocket roi/noi lai, dung hinh ~40 s moi lan.
       // Ton dong qua NUA nguong bo khung -> gui khung nua (1/4 byte) toi NET_HALF_HOLD_MS sau lan nghen cuoi. Van chi ap
@@ -3915,7 +3808,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       const why = (dev.slowWhy ??= { fps: 0, big: 0, dims: 0, sharp: 0, lastBytes: 0, lastW: 0, lastH: 0 });
       why.lastBytes = imgBuf.length;
       let slowReason: 'fps' | 'big' | 'dims' | 'sharp' = sharpRefresh ? 'sharp' : 'fps';
-      if (fps >= PASSTHROUGH_MIN_FPS && !dev.cfg.rotation && !isLightUiPage(dev)) {
+      if (fps >= PASSTHROUGH_MIN_FPS && !dev.cfg.rotation) {
         slowReason = 'big';
         const capBytes = dev.cfg.maxBytesPerMessage - FRAME_HEADER_BYTES - TILE_HEADER_BYTES;
         // (30/09/2026) NEN LAI CHO VUA. Do 30/09 (P4, YouTube, Chrome nen q40): khung Chrome TB ~28 KB, rat nhieu khung
@@ -4393,23 +4286,12 @@ export function runAdaptiveTick(): void {
     // de adaptive duoc phep ha q25-30 khi 2,4 GHz nghen roi tu nang lai dung muc da chon khi duong truyen khoe.
     const isWifiAdaptive = device.sb?.nw?.k === 'wifi' && device.cfg.fbBands;
     const qualityCap = isWifiAdaptive ? (device.qualityOverride ?? device.cfg.jpegQuality) : device.cfg.jpegQuality;
-    // (31/12/2026) Giao dien nhe P4 (chat + UI 1024x600): ghI CUNG quality q22 va nhip 100 ms trong bo dieu tiet
-    // (truoc day ep o ngoai khien adaptive moi 5 s lai doi "tang quality len 32" roi bi cap lai -> log nhieu,
-    // appliedMinFrameIntervalMs bao 33ms sai thuc te). Khi tab doi nang<->nhe thi khoi tao lai state.
-    const lightUi = isLightUiPage(device);
-    const lightQ = lightUi ? lightUiJpegQuality(device) : 0;
-    const lightIv = lightUi ? lightUiIntervalMs(device) : 0;
-    const debugDev = device as unknown as Record<string, unknown>;
-    const pageMode = lightUi ? 'light' : 'normal';
     let st = adaptiveStates.get(m.id);
-    if (!st || debugDev.__adaptivePageMode !== pageMode) {
-      debugDev.__adaptivePageMode = pageMode;
-      const q0 = lightUi ? lightQ : qualityCap;
-      const iv0 = lightUi ? lightIv : device.cfg.minFrameInterval;
-      st = initialAdaptiveState(q0, iv0, now);
+    if (!st) {
+      st = initialAdaptiveState(qualityCap, device.cfg.minFrameInterval, now);
       // Bat dau o muc an toan, nhung baseIntervalMs giu nguyen tran thiet bi
       // yeu cau -> nhanh hoi phuc van co duong rut ve tran do.
-      st.minFrameIntervalMs = lightUi ? iv0 : (device.tunedMinFrameIntervalMs ?? st.minFrameIntervalMs);
+      st.minFrameIntervalMs = device.tunedMinFrameIntervalMs ?? st.minFrameIntervalMs;
       adaptiveStates.set(m.id, st);
     }
     // (25/09/2026) Thiet bi giai ma thang vao framebuffer (?fb=1, P4): nhan va giai ma chay SONG SONG, khung day du
@@ -4440,11 +4322,6 @@ export function runAdaptiveTick(): void {
     const cfgA = {
       ...DEFAULT_ADAPTIVE_CFG, maxQuality: qualityCap,
       ...(pinQuality ? { minQuality: device.cfg.jpegQuality } : {}), ...fbProfile, ...wifiProfile,
-      ...(lightUi ? {
-        minQuality: lightQ, maxQuality: lightQ,
-        maxBacklogBytes: Math.min(tuning().maxBacklogBytes ?? 49_152, 49_152),
-        probeFloorTtlMs: 20_000, networkQualityFirst: true,
-      } : {}),
       // (26/10/2026) Panel nho: tran nhi 100 ms (>=10 fps). Bo dieu chinh dang ghim 150-200 ms du decode chi 55 ms,
       // trong khi link chi ~80 KB/s -> phi 2-3 lan nang luc. Giu 100 ms de con du dia cho nghen bat ngo.
       ...(pinQuality ? { maxIntervalMs: 100 } : {}),
@@ -4502,13 +4379,6 @@ export function runAdaptiveTick(): void {
       now
     );
     device.backlogSkipPeak = 0;
-    if (lightUi) {
-      // Clamp an toan (cfg da ghim min=max=lightQ, giu lai de phong tuning/decideAdaptive khac).
-      const cq = Math.min(res.state.quality, lightQ);
-      if (cq !== res.state.quality) { res.state = { ...res.state, quality: cq }; res.changed = true; }
-      const prefix = isChatLikePage(device) ? 'chat' : 'ui';
-      res.reason = `${prefix} q${res.state.quality} (${res.reason})`;
-    }
     // (26/10/2026) Panel nho: nang chat luong NGAY trong state (bo dieu chinh khoi tao o san 40 va chi ha duoc,
     // khong tu len vi khong co mau decode) -> Youtube van mo du YAML dat q65.
     if (pinQuality && res.state.quality < device.cfg.jpegQuality) {

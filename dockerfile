@@ -91,17 +91,9 @@ COPY public ./public
 # `npm run dev` va `node scripts/verify-test-audio.mjs` van doc duoc ngay.
 COPY test-audio ./test-audio
 
-# (31/12/2026) tinyasr WASM (Apache-2.0, pin commit c2e03f2) cho Wyoming STT local (src/tinyasr/server.js).
-# Chi kem engine ~866 KB + giay phep; model tieng Viet (~38 MB) tai rieng vao /data/tinyasr/models.
-COPY assets/tinyasr ./assets/tinyasr
-COPY scripts/setup-tinyasr-models.sh /app/scripts/setup-tinyasr-models.sh
-RUN chmod +x /app/scripts/setup-tinyasr-models.sh
-
 # (16/10/2026) Giay phep + thong bao di kem anh (Apache-2.0 §4(a)/(d), LGPL cua libvips trong sharp, OFL cua font dong ho):
 # nguoi nhan anh phai thay duoc LICENSE / NOTICE / THIRD-PARTY-NOTICES ngay trong anh (docker run ... ls /licenses).
 COPY LICENSE LICENSE-MIT LICENSE-OFL-BebasNeue.txt NOTICE THIRD-PARTY-NOTICES.md TRADEMARKS.md /licenses/
-COPY assets/tinyasr/LICENSE /licenses/LICENSE-tinyasr
-COPY assets/tinyasr/NOTICE.md /licenses/NOTICE-tinyasr.md
 LABEL org.opencontainers.image.licenses="Apache-2.0 AND MIT" \
       org.opencontainers.image.source="https://github.com/minhquanghp86/DarboardOS-Server" \
       org.opencontainers.image.vendor="minhquanghp86"

@@ -753,18 +753,6 @@ chậm hơn một chút.
 - **`LOW_MEM_MB`** (mặc định `600`): máy chủ còn ít hơn chừng này MB RAM khả dụng thì chỉ giữ **1** ứng dụng nền và
   đóng ứng dụng nền sau **2 phút** (2.9.87, trước là 3). RAM/swap máy chủ xem ở `/metrics` (mục `host`).
 
-## Trợ lý Xiaozhi (official cloud — audio Opus)
-
-Từ **2.9.353**, menu ứng dụng P4 có thêm **Trợ lý Xiaozhi** (`/xiaozhi.html`, `?dev=<id>`) bên cạnh **Trợ lý** ESPHome native (giữ cả hai, không ẩn). Ứng dụng nói tiếng Việt qua official cloud `xiaozhi.me` bằng **audio Opus end-to-end**; không cần LXC/server local, không dùng HA STT/Piper cho Xiaozhi (chỉ fallback Piper khi chọn giọng dự phòng).
-
-- **Kích hoạt:** lần đầu mở app hiện mã 6 số → vào `xiaozhi.me` → **+ Thêm thiết bị** → nhập mã → chọn agent cấu hình **Tiếng Việt + giọng Việt**. Token lưu `/data/rwv-xiaozhi/config.json` (600); không hiển thị ra client/log.
-- **P4:** giữ nút mic (dùng `/api/cam/mic/rec` WAV 16 kHz) → server encode Opus 16k mono 60 ms → WebSocket official cloud → hiển thị STT/câu trả lời + phát TTS cloud qua loa P4 (`sendToSpeaker` PCM 16 kHz); nút vuông **Dừng đọc** gửi `abort` + dừng loa. Có thể chọn giọng **Piper local** trong Cài đặt (biểu tượng bánh răng) nếu muốn.
-- **Điện thoại:** mở `https://<ip-HA>:18443/xiaozhi.html` (HTTPS để dùng micro), chạm mic để bắt đầu, chạm lần nữa để gửi; phát audio trả lời từ `/xz/audio/<id>` (TTL 5 phút), fallback `speechSynthesis`.
-- **Lưu trữ:** hội thoại `/data/rwv-xiaozhi/conversations.json` (600); nút **Xoá lịch sử** trong Cài đặt. Không lưu token trong repo/docs.
-- **GĐ5 Mức B — `Alo Bống`:** firmware `fw-2026-12-30` bật đồng thời `Ê cu` + `Alo Bống` (chọn `Từ đánh thức = Ê cu + Alo Bống`); `Ê cu` → Trợ lý ESPHome native, `Alo Bống` → mở app Xiaozhi + hội thoại không nút (server dùng call mic stream P4, VAD, TTS cloud, tự nghe tiếp; im lặng 12s hoặc nút vuông kết thúc). Không cần giữ nút. Thử giọng thật; nếu `Alo Bống` khó nhận hạ ngưỡng 0.85–0.90.
-- **Độ trễ:** từ 2.9.356 TTS cloud được decode **streaming** và phát ngay khi packet về (P4 nghe sau ~2,5–5s tùy câu); nút **Hội thoại** trên app bật/tắt handsfree trực tiếp (không cần nói `Alo Bống`). Giao diện mới có hiệu ứng orb khi nghe/xử lý/trả lời.
-- **Lưu ý:** official cloud **không có text chat** (`listen detect` dài bị từ chối), nên app chỉ trò chuyện bằng giọng nói; điều khiển thiết bị HA vẫn dùng Trợ lý ESPHome native (MCP Xiaozhi là tùy chọn sau). Xem chi tiết triển khai GĐ0–GĐ5 trong `projects/xiaozhi-local/docs/` (local).
-
 ## Giới hạn đã biết
 
 - Truyền YouTube dùng DIAL: chỉ app YouTube/YouTube Music. Nếu HA hoặc addon khác đã giữ UDP 1900 không chia sẻ,
@@ -780,21 +768,6 @@ Từ **2.9.353**, menu ứng dụng P4 có thêm **Trợ lý Xiaozhi** (`/xiaozh
   Ứng dụng cũ nhất tự đóng khi vượt hạn mức, ứng dụng nền lâu không dùng tự đóng sau `IDLE_TAB_CLOSE_MIN`; đóng tay
   được ở màn hình **Gần đây**. Radio/Nhạc đang
   phát nền dừng được ngay từ thẻ **Đang phát** trong thanh kéo xuống (từ 2.9.49).
-
-## STT tiếng Việt local tinyasr (từ 2.9.362)
-
-Add-on có sẵn dịch vụ **Wyoming ASR local** dùng `tinyasr` (WASM, tiếng Việt), mặc định cổng **10300** — dành cho HA Assist / Trợ lý P4 native (`voice_assistant`). Không dùng cho app **Trợ lý Xiaozhi** cloud (vẫn gửi Opus lên official cloud; không sửa firmware).
-
-- **Model không nằm trong image** (Apache-2.0, pin commit `c2e03f2`, ~38 MB): tải một lần vào `/data/tinyasr/models` (bền qua cập nhật add-on) bằng lệnh trong container:
-  ```bash
-  docker exec app_b39feb53_remote_webview_server sh /app/scripts/setup-tinyasr-models.sh
-  ```
-  (hoặc đặt `vi.tzf.gz`, `silero_vad.onnx.gz`, `tinypar.tpar.gz` vào thư mục đó). Sau khi có model, khởi động lại add-on; thiếu model thì dịch vụ tự bỏ qua, add-on vẫn chạy bình thường.
-- **Kiểm tra:** `curl http://<ip-HA>:18080/metrics` không đổi; health nội bộ `docker exec ... wget -qO- http://127.0.0.1:10301/health`.
-- **Thêm vào Home Assistant:** Cài đặt → Thiết bị và dịch vụ → Thêm tích hợp → **Wyoming** → host `192.168.10.2`, port `10300` (hoặc IP HA của bạn). HA sẽ thấy thực thể STT `tinyasr Vietnamese (local)` hỗ trợ `vi-VN`/`vi`.
-- **Pipeline thử nghiệm:** Tạo pipeline mới (giữ pipeline `AI Assistant` cũ): ngôn ngữ `vi`, STT = thực thể Wyoming/tinyasr, hội thoại = Google AI (như cũ), TTS = Piper `vi_VN`. Chỉ đổi pipeline mặc định khi đã kiểm tra thực tế; quay lại Google AI bằng cách chọn lại pipeline cũ hoặc xoá tích hợp Wyoming.
-- **Tắt dịch vụ:** option `tinyasr_stt = false` (hoặc đổi cổng `tinyasr_port`), khởi động lại add-on.
-- **Riêng tư/giới hạn:** audio chỉ đi qua TCP nội bộ host/LAN tới tiến trình tinyasr trong add-on; không có xác thực (như Piper), đừng mở cổng 10300 ra Internet. Giữ attribution: tinyasr Apache-2.0, YODAS v3 CC BY 3.0, Silero VAD MIT (xem `/licenses` trong image).
 
 ## Không thấy bản cập nhật add-on
 
