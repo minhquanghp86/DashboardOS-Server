@@ -1,3 +1,13 @@
+## V2.9.364 (31/12/2026) — Giao diện chat Xiaozhi 2 cột, nhẹ cho P4 (giảm lag khi vuốt)
+
+- **Nguyên nhân lag trên P4:** trang `xiaozhi.html` cũ dùng nhiều `backdrop-filter: blur`, `filter`, box-shadow/gradient lớn, animation vô hạn (orb, ring, sóng, chấm gõ, fadeUp mỗi tin) và `scroll-behavior: smooth`; Chrome phải vẽ lại toàn màn liên tục/gây frame diff lớn qua Wi‑Fi khi cuộn chat.
+- **Làm lại giao diện (`public/xiaozhi.html`):**
+  - **Màn ngang P4 chia đôi:** trái = **cửa sổ chat** toàn chiều cao (`#hist` cuộn riêng, `overscroll-behavior: contain`, `touch-action: pan-y`, bỏ smooth scroll); phải = **khung trang trí tĩnh** (vòng tròn/halo CSS tĩnh, orb mic lớn + nút Hội thoại + trạng thái/gợi ý). Chỉ nửa chat cần vẽ lại khi vuốt.
+  - Bỏ hoàn toàn `backdrop-filter`, `filter`, animation/keyframe liên tục, transition, box-shadow phức tạp; nền/bong bóng/panel dùng màu solid đơn giản; dot gõ tin là tĩnh; pill/trạng thái đổi màu không glow.
+  - Màn dọc/điện thoại (≤760px): cột trang trí thu thành thanh điều khiển gọn dưới cùng; chat chiếm phần còn lại; giữ đủ chức năng (PTT, Hội thoại ẩn trên điện thoại, Cài đặt, Cảnh báo kích hoạt).
+- **Giữ nguyên** toàn bộ tính năng/API `/xz/*`, SSE, streaming TTS, chẩn đoán, lịch sử, cài đặt; chỉ đổi CSS + bố cục DOM (giữ nguyên id/JS).
+- **Kiểm:** kiểm tra DOM không thiếu id/JS chạy; deploy 2.9.364 + test tải trang P4 1024×600 (layout 2 cột, không lỗi console), so sánh số frame/`passthrough` khi mở chat; typecheck/build + targeted test.
+
 ## V2.9.363 (31/12/2026) — Sửa audio Xiaozhi giật/lag/mất âm trên P4
 
 - **Nguyên nhân đo được từ log P4 thật (11:23 VN):** trong phiên handsfree/TTS, P4 **mất WebSocket 3,6 s rồi nối lại**; server chỉ `endCall` nhưng **không dừng handsfree/PCM TTS**. Khi reconnect, `broadcaster.removeClient()` đã xoá `voicePriority` → video lại phóng ~28 fps/47 KB khung, xếp trước khung PCM 20 ms vào chung socket → audio bị nghẽn/trễ; stream PCM còn tự đuổi bù + P4 reset prebuffer nên nghe giật/mất tiếng. Ngoài ra khi đang hội thoại (priority 1) server vẫn gửi tới ~7 fps khung JPEG lớn, dễ làm WiFi/P4 nghẽn khi P4 vừa gửi mic 50 khung/s vừa nhận TTS.
