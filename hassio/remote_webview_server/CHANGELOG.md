@@ -1,3 +1,8 @@
+## V2.9.367 (31/12/2026) — PCM TTS P4: xả 300 ms mồi đầu buổi phát để bù jitter WiFi
+
+- **`src/xiaozhiSpeech.ts` (`PanelPcmStream`):** khi bắt đầu stream, gửi **một lô 15 khung (300 ms)** đã gom sẵn thay vì nhỏ 1 khung/20 ms. P4 nhận lô ngay, tự xả 200 ms vào chuỗi loa (mixer + ring buffer) và giữ thêm ~100 ms; mức nước loa ~300 ms thay vì ~200 ms nên hấp thu các khoảng WiFi >80 ms (đo thực tế P4 20 lần/30 s dù server gửi đều 20 ms), tránh hụt ring buffer/mất tiếng. Đồng thời P4 bắt đầu phát sớm hơn ~180 ms (không phải chờ 200 ms nữa sau khi server bắt đầu gửi).
+- **Kiểm thử:** typecheck/build PASS; full suite 84 file/832 test PASS; test handsfree P4 thật sau deploy (metrics fill=0/gaps80=0, P4 `loa tu choi 0 B, roi hang doi 0`).
+
 ## V2.9.366 (31/12/2026) — Audio P4: tắt hẳn video khi thoại/TTS; khóa màn hình không còn burst 14 fps; chat dùng tile diff
 
 - **Audio P4 (`broadcaster.ts` + `deviceManager.ts`):** trong lúc `voicePriority > 0` (ptt/handsfree/TTS), **bỏ hoàn toàn khung video** (không decode/encode/gửi) thay vì vẫn gửi 1 khung 34–36 KB mỗi 2 s. Test thật 05:37Z (2.9.365) cho thấy ngay cả khung 34 KB thưa cũng làm P4 có **11 lần khoảng cách gói audio > 80 ms**; chặn hẳn giúp P4 chỉ giải mã PCM 20 ms → hết giật/mất âm. Sau khi hết thoại khung mới tự cập nhật.

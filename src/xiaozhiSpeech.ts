@@ -60,6 +60,10 @@ export async function speakPanelFallback(deviceId: string, text: string): Promis
 const FRAME_BYTES = 640; // 20 ms mono 16 kHz 16-bit
 const SILENCE_FRAME = Buffer.alloc(640);
 const PREBUFFER_BYTES = 9600; // (31/12/2026) 3840 -> 9600 (~300 ms): chong giat/mat am khi cloud TTS/WS tre
+// (31/12/2026) Xa 300 ms da gom san thanh MOT lo (15 khung) khi bat dau: P4 tu flush 200 ms vao chuoi loa va giu them
+// ~100 ms trong ring buffer -> nuoc loa ~300 ms thay vi ~200 ms, hap thu cac khoang WiFi >80 ms (do P4 thay 11-20 lan
+// >80 ms/30 s du server gui deu 20 ms). Khong tang do tre nghe: P4 bat dau phat ngay khi nhan lo, som hon ~180 ms.
+const BURST_FRAMES = Math.floor(PREBUFFER_BYTES / FRAME_BYTES);
 
 export class PanelPcmStream {
   private q = Buffer.alloc(0);
@@ -71,6 +75,7 @@ export class PanelPcmStream {
   private started = false;
   private ending = false;
   private logged = false;
+  private initialBurstDone = false;
   private nextAt = 0;
   private underruns = 0;
   private fillFrames = 0;
@@ -121,7 +126,31 @@ export class PanelPcmStream {
     if (this.stopped || this.aborted) return;
     const nowStart = Date.now();
     if (this.lastSentAt && nowStart - this.lastSentAt > 80) this.gaps80++;
-    // Gui 1 khung; neu event loop bi tre (video/Chrome) thi bu them toi da 10 khung (200 ms) ngay de khoi hut bo dem P4.
+    // (31/12/2026) Lo dau: xa toi da BURST_FRAMES (300 ms) ngay mot luc de do day bo dem loa P4 (~300 ms).
+    if (!this.initialBurstDone) {
+      this.initialBurstDone = true;
+      let n = 0;
+      while (n < BURST_FRAMES && this.q.length >= FRAME_BYTES && !this.stopped && !this.aborted) {
+        const f = this.q.subarray(0, FRAME_BYTES);
+        this.q = this.q.subarray(FRAME_BYTES);
+        if (!sendRawPcmToPanel(this.dev, f)) {
+          this.q = this.q.length ? Buffer.concat([f, this.q]) : Buffer.from(f);
+          this.initialBurstDone = false;
+          this.nextAt = Date.now() + 20;
+          this.schedule(20);
+          return;
+        }
+        this.framesSent++;
+        n++;
+        if (!this.logged) { this.logged = true; console.log(`[xiaozhi] pcm stream phat ${this.dev}`); try { this.onFirst?.(); } catch { /* */ } }
+      }
+      if (this.ending && this.q.length < FRAME_BYTES) { this.flushTail(); this.finish(); return; }
+      this.lastSentAt = Date.now();
+      this.nextAt = Date.now() + 20;
+      this.schedule(20);
+      return;
+    }
+    // Gui 1 khung; neu event loop bi tre (video/Chrome) thi bu them toi da 4 khung (80 ms) ngay de khoi hut bo dem P4.
     const MAX_CATCHUP = 4; // (31/12/2026) 10 -> 4 khung (80 ms): tranh 1 lan bu qua nhieu lam day ring buffer P4 -> rop tieng
     for (let burst = 0; burst <= MAX_CATCHUP; burst++) {
       if (this.stopped || this.aborted) return;
