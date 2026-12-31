@@ -201,11 +201,17 @@ export class DeviceBroadcaster {
     const peers = this._clients.get(id);
     if (!peers || peers.size === 0 || data.rects.length === 0) return;
     const prio = this._voicePriority.get(id) ?? 0;
-    if (prio > 0) {
-      // (31/12/2026) P4 bao audio Xiaozhi giat/mat am: trong luc thoai/TTS KHONG gui khung video nao.
-      // Do that test 05:37Z: chi 1 khung 34-36 KB moi ~2 s cung lam P4 co 11 khoang cach goi am thanh > 80 ms
-      // (giai ma JPEG lon chiem CPU/WiFi tren P4) -> nghe giat/mat am. Tam dong video den khi het phien thoai.
+    if (prio >= 2) {
+      // (31/12/2026) Dang phat TTS: KHONG gui video nao de khong tranh CPU/WiFi voi audio.
       return;
+    }
+    if (prio === 1) {
+      // (31/12/2026) Dang nghe/xu ly: van gui video rat thua (~2,8 fps, 1 khung/350 ms) de trang chat/UI
+      // hien ra ngay khi wake thay vi dong cung man hinh cu den het luot tra loi.
+      const now = Date.now();
+      const last = this._lastVideoSent.get(id) ?? 0;
+      if (now - last < 350 || this.backlogBytes(id) > 16_384) return;
+      this._lastVideoSent.set(id, now);
     }
 
     const packets = buildFramePackets(data.rects, data.encoding, frameId, data.isFullFrame, maxBytes,

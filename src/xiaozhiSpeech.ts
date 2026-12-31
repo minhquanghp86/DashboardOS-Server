@@ -76,6 +76,7 @@ export class PanelPcmStream {
   private ending = false;
   private logged = false;
   private initialBurstDone = false;
+  private waitMs = 0;
   private nextAt = 0;
   private underruns = 0;
   private fillFrames = 0;
@@ -150,40 +151,51 @@ export class PanelPcmStream {
       this.schedule(20);
       return;
     }
-    // Gui 1 khung; neu event loop bi tre (video/Chrome) thi bu them toi da 4 khung (80 ms) ngay de khoi hut bo dem P4.
-    const MAX_CATCHUP = 4; // (31/12/2026) 10 -> 4 khung (80 ms): tranh 1 lan bu qua nhieu lam day ring buffer P4 -> rop tieng
-    for (let burst = 0; burst <= MAX_CATCHUP; burst++) {
-      if (this.stopped || this.aborted) return;
-      if (this.q.length < FRAME_BYTES) {
-        if (this.ending) { this.flushTail(); this.finish(); return; }
-        // Chua co PCM moi (cloud nghi / mang tre): gui khung im lang 20 ms giu nhip, P4 khong hut bo dem/restart.
-        this.fillFrames++;
-        if (!sendRawPcmToPanel(this.dev, SILENCE_FRAME)) {
-          this.nextAt = Date.now() + 20;
-          this.schedule(20);
-          return;
-        }
-      } else {
-        const f = this.q.subarray(0, FRAME_BYTES);
-        this.q = this.q.subarray(FRAME_BYTES);
-        if (!sendRawPcmToPanel(this.dev, f)) {
-          this.q = this.q.length ? Buffer.concat([f, this.q]) : Buffer.from(f);
-          this.nextAt = Date.now() + 20;
-          this.schedule(20);
-          return;
-        }
-        this.framesSent++;
-        if (!this.logged) { this.logged = true; console.log(`[xiaozhi] pcm stream phat ${this.dev}`); try { this.onFirst?.(); } catch { /* */ } }
+    // (31/12/2026) Khong chen im lang ngay khi cloud chua gui kip PCM: P4 dang co ~300 ms dem (lo dau).
+    // Cho toi da 200 ms (P4 phat tu dem), khi PCM den thi bu them toi da 4 khung de lap lai dem; chi gui
+    // khung im lang neu doi qua 200 ms (tranh P4 hut ring buffer). Giam fill tu 7-16 khung/luot ve ~0-1.
+    if (this.q.length < FRAME_BYTES) {
+      if (this.ending) { this.flushTail(); this.finish(); return; }
+      if (this.waitMs < 200) {
+        this.waitMs += 20;
+        this.nextAt = Date.now() + 20;
+        this.schedule(20);
+        return;
       }
-      const now = Date.now();
-      this.lastSentAt = now;
-      this.nextAt += 20;
-      if (this.nextAt > now) { this.schedule(this.nextAt - now); return; }
+      this.fillFrames++;
+      if (!sendRawPcmToPanel(this.dev, SILENCE_FRAME)) {
+        this.nextAt = Date.now() + 20;
+        this.schedule(20);
+        return;
+      }
+      this.lastSentAt = Date.now();
+      this.waitMs = 0;
+      this.nextAt = Date.now() + 20;
+      this.schedule(20);
+      return;
     }
-    // Van tre qua nhieu (burst cap): bat lai nhip tu hien tai, khong don vo han.
-    const now = Date.now();
-    if (this.nextAt < now - 200) this.nextAt = now;
-    this.schedule(Math.max(0, this.nextAt - now));
+    const waited = this.waitMs;
+    this.waitMs = 0;
+    const MAX_CATCHUP = 4;
+    const want = 1 + (waited > 0 ? Math.min(MAX_CATCHUP, Math.round(waited / 20)) : 0);
+    let sent = 0;
+    while (sent < want && this.q.length >= FRAME_BYTES && !this.stopped && !this.aborted) {
+      const f = this.q.subarray(0, FRAME_BYTES);
+      this.q = this.q.subarray(FRAME_BYTES);
+      if (!sendRawPcmToPanel(this.dev, f)) {
+        this.q = this.q.length ? Buffer.concat([f, this.q]) : Buffer.from(f);
+        this.nextAt = Date.now() + 20;
+        this.schedule(20);
+        return;
+      }
+      this.framesSent++;
+      sent++;
+      if (!this.logged) { this.logged = true; console.log(`[xiaozhi] pcm stream phat ${this.dev}`); try { this.onFirst?.(); } catch { /* */ } }
+    }
+    if (this.ending && this.q.length < FRAME_BYTES) { this.flushTail(); this.finish(); return; }
+    this.lastSentAt = Date.now();
+    this.nextAt = Date.now() + 20;
+    this.schedule(20);
   }
   private flushTail(): void {
     if (this.q.length < 2) { this.q = Buffer.alloc(0); return; }

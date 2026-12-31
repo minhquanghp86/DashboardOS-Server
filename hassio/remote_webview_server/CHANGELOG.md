@@ -1,3 +1,10 @@
+## V2.9.370 (31/12/2026) — Trang chat hiện ngay khi wake; ưu tiên audio cho Trợ lý native; TTS không chèn im lặng giữa stream
+
+- **`broadcaster.ts` + `deviceManager.ts`:** khi `voicePriority=1` (đang nghe/xử lý) vẫn gửi video **thưa ~2,8 fps** (tối đa 1 khung/350 ms, backlog ≤16 KB) thay vì bỏ hết — trang `xiaozhi.html` hiện ngay khi wake (trước đây bỏ toàn bộ video khiến màn hình đứng yên đến hết TTS). `voicePriority=2` (đang phát TTS) vẫn bỏ hoàn toàn video để ưu tiên tiếng.
+- **`deviceManager.ts` (Trợ lý native HA):** nhận `[voice]` listening/thinking/replying → đặt voicePriority 1/2/0 tương ứng; xong/error trả lại bình thường + vẽ lại UI. Tránh stream video 18–30 fps chen khi Trợ lý native đang nghe/trả lời.
+- **`xiaozhiSpeech.ts` (`PanelPcmStream`):** không chèn khung im lặng 20 ms ngay khi queue PCM rỗng; chờ tối đa 200 ms (P4 phát từ đệm 300 ms), khi PCM đến bù tối đa 4 khung để lấp đệm; chỉ gửi im lặng nếu trễ >200 ms. Giảm `fillFrames` (trước 7–16 khung/lượt) về ~0–1, hết chèn khoảng lặng giữa câu trả lời.
+- **Kiểm thử:** typecheck/build PASS; full unit 84 file/832 test PASS; deploy add-on production healthy; test thực tế P4: wake mở trang chat ngay, audio Xiaozhi fill thấp, Trợ lý native không kéo video.
+
 ## V2.9.369 (31/12/2026) — Ghi log rõ nguồn mở Trợ lý Xiaozhi: wake word vs nút UI vs API
 
 - **`src/deviceManager.ts`:** khi nhận `DeviceEvent Voice text='xz_wake'` từ P4, luôn log `[xiaozhi] <dev>: nhan xz_wake tu firmware (wake word) -> mo app + handsfree` (trước đây chỉ thấy gián tiếp qua `[saver] mo khoa (danh thuc xiaozhi)` khi màn hình đang khóa → nếu màn hình mở sẵn sẽ không phân biệt được với bấm nút).

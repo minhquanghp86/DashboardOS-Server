@@ -2471,6 +2471,15 @@ export function onDeviceEvent(dev: DeviceSession, kind: number, value: number, t
     }
     const s = Math.min(4, value);
     dev.voice = { s, t: text, at: Date.now() };
+    // (31/12/2026) Tro ly native HA (wake E cu/OK Nabu...): uu tien audio nhu Xiaozhi — dang nghe/xu ly (1) gui video thua,
+    // dang tra loi TTS (3) bo video; xong/loi (0/4) ve binh thuong + ve lai UI hien tai.
+    const prevVp = broadcaster.getVoicePriority(dev.deviceId);
+    if (s === 1 || s === 2) broadcaster.setVoicePriority(dev.deviceId, 1);
+    else if (s === 3) broadcaster.setVoicePriority(dev.deviceId, 2);
+    else if (prevVp > 0) {
+      broadcaster.setVoicePriority(dev.deviceId, 0);
+      refreshDeviceDisplayWhenIdle(dev.deviceId);
+    }
     if (s !== VoiceState.Idle) noteActivity(dev, 'tro ly giong noi');
     const names = ['xong', 'dang nghe', 'dang xu ly', 'tra loi', 'loi'];
     console.log(`[voice] ${dev.deviceId}: ${names[s]}${text ? ` "${text.slice(0, 120)}"` : ''}`);
@@ -3113,6 +3122,10 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
       if (dev.saverOn && !interacting) {
         effInterval = Math.max(effInterval, SAVER_IDLE_MIN_INTERVAL_MS);
       }
+      if (broadcaster.getVoicePriority(dev.deviceId) === 1) {
+        // (31/12/2026) Dang nghe/hoi thoai: thua khung (~2,8 fps) de trang mo ngay, khong bo het video.
+        effInterval = Math.max(effInterval, 350);
+      }
       const delay = Math.max(0, effInterval - (Number.isFinite(since) ? since : 0));
       dev.throttleTimer = setTimeout(() => flushPending(dev), delay);
     }
@@ -3616,7 +3629,8 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       if (!b64) return;
       // (31/12/2026) Dang thoai/TTS (broadcaster voicePriority > 0): bo khung video ngay tu day, khong decode/encode
       // (khong de Chrome/sharp chiem CPU va khong gui JPEG lon lam nghen WS/audio P4). Het thoai se co khung moi.
-      if (broadcaster.getVoicePriority(dev.deviceId) > 0) {
+      const vp = broadcaster.getVoicePriority(dev.deviceId);
+      if (vp >= 2) {
         metrics.onFrameSkipped(dev.deviceId);
         dev.lastProcessedMs = Date.now();
         return;
