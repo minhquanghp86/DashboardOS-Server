@@ -1,3 +1,9 @@
+## V2.9.384 (31/12/2026) — Áp dụng live tuning video P4 ngay trên đường gửi trực tiếp
+
+- Đo 2.9.383 (file tuning cũ q8/512×300 tồn trong /data): **13,7 fps, 89,5 KB/s, 0 khung bỏ, backlog 0**, `loa tu choi 0 B`, max gap audio 182–234 ms.
+- Lỗi: nhánh gửi nửa khung trực tiếp return sớm nên không gọi `videoScreencastQuality()` → đổi `p4VideoChromeQuality`/`p4VideoCaptureWidth` trong `/data/rwv-tuning.json` không áp dụng khi đang phát video.
+- Sửa: ngay trong nhánh trực tiếp, nếu `tab.scQuality/scW/scH` khác giá trị tuning thì gọi `setScreencastQuality()` (có backoff 60 s khi lỗi).
+- **Kiểm thử:** A/B `p4VideoCaptureWidth` 384/320/512 với q8, chọn mặc định tối ưu.
 ## V2.9.383 (31/12/2026) — Thu nhỏ độ phân giải capture video P4 Wi-Fi (tuning `p4VideoCaptureWidth`)
 
 - Đo 2.9.382: q8/q10 vẫn ~9–9.5 KB/khung ở 512×300 (Chrome/JPEG không giảm nhiều dưới q12) → 8.6–10.1 fps, audio vẫn có lúc max gap 305–469 ms do nghẽn Wi-Fi. P4 PPA phóng theo tỷ lệ tuỳ ý (`scale_x = dst_w / hdr.width`) nên có thể capture nhỏ hơn 512×300.

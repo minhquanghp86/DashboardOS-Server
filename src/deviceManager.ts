@@ -3729,6 +3729,16 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       // (31/12/2026) P4 Wi-Fi video: Chrome capture TRUC TIEP 512x300 (maxWidth/maxHeight) -> gui nguyen JPEG cho P4
       // phong x2 bang PPA, KHONG sharp decode/resize/encode tren server (giam CPU ~2 core, tang fps).
       if (p4WeakVideo && !dev.cfg.rotation) {
+        // (31/12/2026) Duong truc tiep quay som (truoc videoScreencastQuality) -> tu ap dung lai chat luong/kich thuoc
+        // capture khi /data/rwv-tuning.json doi (truoc day chi doi duoc khi doi tab/khong o duong truc tiep).
+        if (at?.screencastOn) {
+          const wantQ = p4VideoChromeQuality();
+          const wd = p4ScreencastDims(dev, at);
+          if ((at.scQuality !== wantQ || at.scW !== wd.maxWidth || at.scH !== wd.maxHeight)
+              && Date.now() >= (dev.lowqBackoffUntil ?? 0)) {
+            setScreencastQuality(dev, at, wantQ, `p4 video ${wd.maxWidth}x${wd.maxHeight}`);
+          }
+        }
         const capBytes = dev.cfg.maxBytesPerMessage - FRAME_HEADER_BYTES - TILE_HEADER_BYTES;
         let meta: { width?: number; height?: number } | undefined;
         try { meta = await sharp(imgBuf).metadata(); } catch { meta = undefined; }
