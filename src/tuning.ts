@@ -52,6 +52,9 @@ export type Tuning = {
   p4VideoChromeQuality?: number;
   /** (31/12/2026) Ngan sach byte/s video P4 Wi-Fi (mac dinh 95000; 50000..130000) -> nhip dong frameBytes*1000/budget. */
   p4VideoTargetBps?: number;
+  /** (31/12/2026) Chieu rong Chrome capture truc tiep cho video P4 Wi-Fi (256..512, mac dinh 512; chieu cao theo ty le man).
+   *  Thap hon = khung nho hon -> fps cao / it canh tranh Wi-Fi hon; P4 PPA phong tuy y len 1024x600. */
+  p4VideoCaptureWidth?: number;
 };
 
 const FILE = process.env.TUNING_FILE || '/data/rwv-tuning.json';
@@ -83,6 +86,7 @@ export function sanitizeTuning(j: unknown): Tuning {
   const a = num(o.fullFrameAreaThreshold, 0.05, 1); if (a !== undefined) t.fullFrameAreaThreshold = a;
   const pq = num(o.p4VideoChromeQuality, 8, 40); if (pq !== undefined) t.p4VideoChromeQuality = Math.round(pq);
   const pb = num(o.p4VideoTargetBps, 50_000, 130_000); if (pb !== undefined) t.p4VideoTargetBps = Math.round(pb);
+  const pw = num(o.p4VideoCaptureWidth, 256, 512); if (pw !== undefined) t.p4VideoCaptureWidth = Math.round(pw);
   return t;
 }
 

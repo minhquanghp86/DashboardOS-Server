@@ -1,3 +1,9 @@
+## V2.9.383 (31/12/2026) — Thu nhỏ độ phân giải capture video P4 Wi-Fi (tuning `p4VideoCaptureWidth`)
+
+- Đo 2.9.382: q8/q10 vẫn ~9–9.5 KB/khung ở 512×300 (Chrome/JPEG không giảm nhiều dưới q12) → 8.6–10.1 fps, audio vẫn có lúc max gap 305–469 ms do nghẽn Wi-Fi. P4 PPA phóng theo tỷ lệ tuỳ ý (`scale_x = dst_w / hdr.width`) nên có thể capture nhỏ hơn 512×300.
+- Thêm tuning **`p4VideoCaptureWidth`** (256–512, mặc định 512; chiều cao theo tỷ lệ 1024×600, vd 384→225): Chrome encode khung nhỏ hơn → byte/khung giảm ~40–55%, giảm thời gian chiếm sóng Wi-Fi (nguồn gốc gap audio), tăng fps tới trần `everyNthFrame=2` (~15 fps). PPA x2.67 vẫn lấp đầy 1024×600.
+- `Tab.scW/scH`: `videoScreencastQuality()` restart screencast khi đổi tuning (q hoặc kích thước) live.
+- Changelog/version 2.9.383; test `sanitizeTuning` cho 3 khoá P4 mới.
 ## V2.9.382 (31/12/2026) — Tinh chỉnh nóng chất lượng/ngân sách video P4 Wi-Fi
 
 - `src/tuning.ts`: thêm `p4VideoChromeQuality` (8–40, mặc định 12) và `p4VideoTargetBps` (50000–130000, mặc định 95000), đọc lại từ `/data/rwv-tuning.json` tối đa 2 s/lần — không cần restart để thử A/B.

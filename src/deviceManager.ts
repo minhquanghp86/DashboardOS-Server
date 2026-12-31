@@ -289,6 +289,9 @@ interface Tab {
   frozenWhileLoading?: boolean;
   /** (30/09/2026) Chat luong JPEG screencast DANG dung cua tab (doi khi phat video — xem videoScreencastQuality). */
   scQuality?: number;
+  /** (31/12/2026) Kich thuoc capture DANG dung cua screencast tab nay (P4 video co the thu nho hon man). */
+  scW?: number;
+  scH?: number;
   /** (23/10/2026) Viewport thuc su cua tab (yttv 1920x1080 de youtube.com/tv render day; khac cfg -> resize truoc khi gui). */
   vw?: number;
   vh?: number;
@@ -335,8 +338,10 @@ function videoScreencastQuality(dev: DeviceSession, fps: number, nowMs: number):
   if (!tab || !tab.screencastOn || dev.cfg.rotation || PASSTHROUGH_MIN_FPS <= 0) return;
   if (isP4VideoTab(dev, tab)) {
     const p4q = p4VideoChromeQuality();
-    if (tab.scQuality !== p4q && nowMs >= (dev.lowqBackoffUntil ?? 0)) {
-      setScreencastQuality(dev, tab, p4q, 'p4 video 512x300');
+    const dims = p4ScreencastDims(dev, tab);
+    if ((tab.scQuality !== p4q || tab.scW !== dims.maxWidth || tab.scH !== dims.maxHeight)
+        && nowMs >= (dev.lowqBackoffUntil ?? 0)) {
+      setScreencastQuality(dev, tab, p4q, `p4 video ${dims.maxWidth}x${dims.maxHeight}`);
     }
     return;
   }
@@ -376,23 +381,28 @@ function videoScreencastQuality(dev: DeviceSession, fps: number, nowMs: number):
 
 function setScreencastQuality(dev: DeviceSession, tab: Tab, q: number, why: string): void {
   const prevQ = tab.scQuality;
+  const prevW = tab.scW, prevH = tab.scH;
+  const dims = p4ScreencastDims(dev, tab);
   tab.scQuality = q;
+  tab.scW = dims.maxWidth; tab.scH = dims.maxHeight;
   // Chrome KHONG cho goi lai startScreencast khi dang chay ("Screencast is already active" — do that 30/09) -> dung roi
   // bat lai voi chat luong moi (khung ke tiep den ngay sau khi bat lai). Loi: giu chat luong cu, khong thu lai tung khung.
   (async () => {
     await tab.session.send('Page.stopScreencast');
     if (dev.tabs.get(dev.activeTabKey) !== tab) { tab.screencastOn = false; return; }  // da roi tab trong luc cho
     await tab.session.send('Page.startScreencast', {
-      format: 'jpeg', quality: q, ...p4ScreencastDims(dev, tab), everyNthFrame: p4ScreencastEveryNth(dev),
+      format: 'jpeg', quality: q, ...dims, everyNthFrame: p4ScreencastEveryNth(dev),
     });
     console.log(`[screencast] ${dev.deviceId}: chat luong ${q} (${why})`);
   })().catch((e: unknown) => {
     console.warn(`[screencast] ${dev.deviceId}: doi chat luong ${prevQ} -> ${q} that bai:`, e);
     // Bat lai voi chat luong cu cho chac (neu stop da chay ma start loi, tab se khong con khung nao).
     tab.session.send('Page.startScreencast', {
-      format: 'jpeg', quality: prevQ ?? q, ...p4ScreencastDims(dev, tab), everyNthFrame: p4ScreencastEveryNth(dev),
+      format: 'jpeg', quality: prevQ ?? q,
+      maxWidth: prevW ?? dims.maxWidth, maxHeight: prevH ?? dims.maxHeight, everyNthFrame: p4ScreencastEveryNth(dev),
     }).catch(() => { });
     tab.scQuality = prevQ;
+    tab.scW = prevW; tab.scH = prevH;
     dev.lowqBackoffUntil = Date.now() + 60_000;  // tam ngung thu lai 1 phut
   });
 }
@@ -535,9 +545,15 @@ function p4VideoChromeQuality(): number {
 function p4VideoTargetBps(): number {
   return Math.max(50_000, Math.min(130_000, tuning().p4VideoTargetBps ?? P4_VIDEO_TARGET_BPS));
 }
+function p4VideoCaptureWidth(dev: DeviceSession): number {
+  const max = Math.ceil(dev.cfg.width / 2);
+  return Math.max(256, Math.min(max, Math.round(tuning().p4VideoCaptureWidth ?? max)));
+}
 function p4ScreencastDims(dev: DeviceSession, tab: Tab): { maxWidth: number; maxHeight: number } {
   if (isP4VideoTab(dev, tab)) {
-    return { maxWidth: Math.ceil(dev.cfg.width / 2), maxHeight: Math.ceil(dev.cfg.height / 2) };
+    const w = p4VideoCaptureWidth(dev);
+    const h = Math.max(144, Math.round(w * dev.cfg.height / dev.cfg.width));
+    return { maxWidth: w, maxHeight: h };
   }
   return { maxWidth: dev.cfg.width, maxHeight: dev.cfg.height };
 }
@@ -3344,6 +3360,7 @@ async function activateTab(dev: DeviceSession, key: string): Promise<void> {
         });
         next.screencastOn = true;
         next.scQuality = screencastQuality;
+        const d = p4ScreencastDims(dev, next); next.scW = d.maxWidth; next.scH = d.maxHeight;
         if (attempt > 1) console.log(`[device] ${dev.deviceId}: bat screencast tab "${key}" thanh cong o lan thu ${attempt}`);
       } catch (e) {
         if (attempt === 4) console.warn(`[device] ${dev.deviceId}: khong bat duoc screencast tab "${key}" sau 4 lan:`, e);
@@ -3726,7 +3743,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
             halfScale: true,
           };
           const dl = dev as unknown as Record<string, unknown>;
-          if (!dl.__p4DirectHalfLogged) { dl.__p4DirectHalfLogged = true; console.log(`[half] ${dev.deviceId}: P4 video truc tiep 512x300 (${meta.width}x${meta.height}, ${imgBuf.length} B/khung)`); }
+          if (!dl.__p4DirectHalfLogged) { dl.__p4DirectHalfLogged = true; console.log(`[half] ${dev.deviceId}: P4 video truc tiep (${meta.width}x${meta.height}, ${imgBuf.length} B/khung)`); }
           metrics.onFrameEncoded(dev.deviceId, out, dev.processor.stats, 0);
           dev.frameId = (dev.frameId + 1) >>> 0;
           broadcaster.sendFrameChunked(dev.deviceId, out, dev.frameId, dev.cfg.maxBytesPerMessage);
