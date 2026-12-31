@@ -1,3 +1,12 @@
+## V2.9.375 (31/12/2026) — Hồ sơ tiết kiệm băng thông P4 Wi-Fi (~150-180 KB/s)
+
+- **Lý do:** P4 1024×600 dùng Wi-Fi hiện đo thực tế chỉ ~156–178 KB/s (RSSI −61 dBm; S3 cùng AP ~895 KB/s). Server cũ đẩy UI full/passthrough ~30 fps × 35–45 KB (~1 MB/s) → tồn đọng 130–190 KB, rớt khung, video YouTube/IPTV/YouTube TV tụt fps, mic/wake đói CPU.
+- **`deviceManager.ts`:** nhận diện `isP4WeakWifi` (1024×600 + `nw.k=wifi`):
+  - UI thường (`isLightUiPage`): tile diff **q22 / 80 ms (12,5 fps)**, tắt passthrough và boost 33 ms, backlog trần **64 KB**; adaptive ghim `min=max=22`, nhịp 80 ms, `maxBacklogBytes 48 KB`, `probeFloorTtlMs 20 s`, `networkQualityFirst`.
+  - Video (`isP4VideoPage`: youtube/yttv/iptv/media/music/tiktok/vtvgo/phim hoặc URL tương ứng): **ép nửa độ phân giải 512×300, trần q24, nhịp tối thiểu 80 ms**, tắt passthrough full-frame; adaptive giữ thông số Wi-Fi cũ.
+  - Khi trợ lý giọng nói đang nghe/xử lý/trả lời (`Dev.voice.s = 1..3`): tạm bỏ xử lý/gửi frame để nhường WiFi/CPU cho mic & TTS; xong (`s=0/4`) xin lại full-frame.
+  - Khi backlog > 48 KB: giãn nhịp UI/video lên gấp đôi.
+- **Kiểm thử:** full unit 78/794 PASS; deploy add-on và đo trực tiếp YouTube / IPTV / YouTube TV.
 ## V2.9.374 (31/12/2026) — Hoàn nguyên về nền ổn định trước Xiaozhi (2.9.352)
 
 - Khôi phục toàn bộ mã nguồn/giao diện/cấu hình về commit `49f3cd6` (bản 2.9.352, trước khi tích hợp Trợ lý Xiaozhi / tinyasr / VoiceFrame / thay đổi UI P4). Giữ số hiệu 2.9.374 để Supervisor cài được bản cũ qua kênh add-on.

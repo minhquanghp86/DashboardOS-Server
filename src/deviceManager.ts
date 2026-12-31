@@ -495,6 +495,34 @@ const WS_HIGH_WATER_BYTES = Math.max(
   parseInt(process.env.CCR_WS_HIGH_WATER ?? '196608', 10) || 196608
 );
 
+// (31/12/2026) P4 1024x600 chạy Wi-Fi thực tế chỉ ~150-180 KB/s (RSSI -60 dBm, kênh 2,4 GHz).
+// Hồ sơ tiết kiệm băng thông: UI dùng tile diff q22 ~12,5 fps; video ép nửa độ phân giải 512x300 q24 ~12,5 fps;
+// backlog trần 64 KB; giữ chỗ cho camera/âm thanh. Chỉ áp cho P4 1024x600 đang dùng Wi-Fi.
+const P4_UI_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_UI_MIN_INTERVAL_MS ?? '80', 10) || 80);
+const P4_UI_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_UI_JPEG_QUALITY ?? '22', 10) || 22));
+const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_MIN_INTERVAL_MS ?? '80', 10) || 80);
+const P4_VIDEO_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '24', 10) || 24));
+const P4_LOW_BW_HIGH_WATER = Math.max(32_768, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '65536', 10) || 65536);
+const P4_VIDEO_KINDS = new Set(['youtube','yttv','iptv','media','music','tiktok','vtvgo','phim','video']);
+const P4_HEAVY_KINDS = new Set([...P4_VIDEO_KINDS, 'camera','cams','call','__doorbell','doorbell']);
+function isP4WeakWifi(dev: DeviceSession): boolean {
+  return dev.cfg.width === 1024 && dev.cfg.height === 600 && dev.sb?.nw?.k === 'wifi';
+}
+function p4ActiveTab(dev: DeviceSession): Tab | undefined { return dev.tabs.get(dev.activeTabKey); }
+function p4ActiveUrl(dev: DeviceSession): string { const t = p4ActiveTab(dev); return t?.url || dev.url || ''; }
+function isP4VideoPage(dev: DeviceSession): boolean {
+  if (!isP4WeakWifi(dev)) return false;
+  const k = p4ActiveTab(dev)?.kind || '';
+  if (P4_VIDEO_KINDS.has(k)) return true;
+  return /(?:youtube\.com|youtu\.be|tiktok\.com|vtvgo\.com|\/iptv\.html)/i.test(p4ActiveUrl(dev));
+}
+function isLightUiPage(dev: DeviceSession): boolean {
+  if (!isP4WeakWifi(dev)) return false;
+  if (isP4VideoPage(dev)) return false;
+  const k = p4ActiveTab(dev)?.kind || '';
+  return !P4_HEAVY_KINDS.has(k);
+}
+
 const devices = new Map<string, DeviceSession>();
 let _cleanupRunning = false;
 let _codecVerified = false;
@@ -2428,6 +2456,10 @@ export function onDeviceEvent(dev: DeviceSession, kind: number, value: number, t
     dev.cdp.send('Runtime.evaluate', {
       expression: `window.__rwvShell && window.__rwvShell.voice && window.__rwvShell.voice(${JSON.stringify({ s, t: text })})`,
     }).catch(() => { });
+    if (s === 0 || s === 4) {
+      requestFullFrameFor(dev);
+      nudgeRepaintAsync(dev.cdp).catch(() => { });
+    }
     return;
   }
   if (kind === DeviceEventKind.Presence) {
@@ -3052,9 +3084,16 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
       const interacting = INTERACTION_BOOST_MS > 0
         && dev.lastInputMs != null
         && (now - dev.lastInputMs) < INTERACTION_BOOST_MS;
-      const effInterval = interacting
+      let effInterval = interacting
         ? dev.cfg.minFrameInterval
         : (dev.tunedMinFrameIntervalMs ?? dev.cfg.minFrameInterval);
+      if (isP4WeakWifi(dev)) {
+        const baseIv = isLightUiPage(dev) ? P4_UI_MIN_INTERVAL_MS : isP4VideoPage(dev) ? P4_VIDEO_MIN_INTERVAL_MS : 0;
+        if (baseIv > 0) {
+          effInterval = Math.max(effInterval, baseIv);
+          if (broadcaster.backlogBytes(dev.deviceId) > P4_LOW_BW_HIGH_WATER * 0.75) effInterval = Math.max(effInterval, baseIv * 2);
+        }
+      }
       const delay = Math.max(0, effInterval - (Number.isFinite(since) ? since : 0));
       dev.throttleTimer = setTimeout(() => flushPending(dev), delay);
     }
@@ -3555,6 +3594,12 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       const b64 = dev.pendingB64;
       dev.pendingB64 = undefined;
       if (!b64) return;
+      // (31/12/2026) Đang trợ lý giọng nói / TTS: tạm không xử lý/gửi video để nhường CPU + WiFi cho mic/audio.
+      if (dev.voice && (dev.voice.s === 1 || dev.voice.s === 2 || dev.voice.s === 3)) {
+        metrics.onFrameSkipped(dev.deviceId);
+        dev.lastProcessedMs = Date.now();
+        return;
+      }
 
       // (17/09/2026) ÁP LỰC NGƯỢC — bỏ khung khi thiết bị chưa tiêu hoá kịp.
       //
@@ -3568,7 +3613,9 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       // (17/12/2026) Wi-Fi P4: hạ trần tồn đọng gửi xuống 128 KB (LAN vẫn 192 KB) để bớt độ trễ xếp hàng khi
       // đường truyền 2,4 GHz có mất gói/spike; adaptive cũng thấy tồn đọng sớm hơn (maxBacklogBytes 128 KB).
       const isWifiDev = dev.sb?.nw?.k === 'wifi';
-      const highWater = tuning().wsHighWaterBytes ?? (isWifiDev ? 131_072 : WS_HIGH_WATER_BYTES);
+      const highWater = isP4WeakWifi(dev)
+        ? Math.min(tuning().wsHighWaterBytes ?? P4_LOW_BW_HIGH_WATER, P4_LOW_BW_HIGH_WATER)
+        : (tuning().wsHighWaterBytes ?? (isWifiDev ? 131_072 : WS_HIGH_WATER_BYTES));
       // (01/10/2026) NGHEN -> NUA DO PHAN GIAI (chi thiet bi half=1: P4). Do that 01/10 sang: YouTube thuong khung day du
       // ~42 KB, WiFi P4 yeu di -> ton dong 200 -> 934 KB, ping P4 2 s, WebSocket roi/noi lai, dung hinh ~40 s moi lan.
       // Ton dong qua NUA nguong bo khung -> gui khung nua (1/4 byte) toi NET_HALF_HOLD_MS sau lan nghen cuoi. Van chi ap
@@ -3677,15 +3724,16 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       // duong truyen nghen, dieu tiet xuong 2,5 fps; ap cung chinh sach khung qua to -> nua do phan giai nhu YouTube TV.
       const activeKind = dev.tabs.get(dev.activeTabKey)?.kind;
       // Tat rieng cho IPTV (do A/B 07/10 khi mang P4 da khoe): /data/rwv-tuning.json {"iptvHalf": false} — nong, khong khoi dong lai.
+      const p4WeakVideo = isP4WeakWifi(dev) && isP4VideoPage(dev);
       const tvTab = YT_TV_HALF_MAX_H > 0 && (activeKind === 'yttv' || (activeKind === 'iptv' && tuning().iptvHalf !== false));
-      const halfProbe = dev.cfg.halfScale && (HALF_SCALE_VIDEO || tvTab || dev.cfg.halfVideo || netHalf);
+      const halfProbe = dev.cfg.halfScale && (HALF_SCALE_VIDEO || p4WeakVideo || tvTab || dev.cfg.halfVideo || netHalf);
       // (30/09/2026) Them: khung day du QUA TO (> 2 lan goi) cung gui nua do phan giai. Do that: truyen YouTube TV nguon
       // 720p -> anh Chrome 80-93 KB (q90), van 59 KB o q40 -> P4 giai ma ~120 ms/khung, WS nghen 2,2 MB roi noi lai.
       // GIU 10 s: khung 720p dao dong quanh nguong -> truoc day bat/tat tung khung (do 30/09, 2.9.77: ~190 khung day du
       // lon xen giua, 20 fps, loa vap 68 lan) — moi lan tat lai phai gui ca khung net.
       if (tvTab && imgBuf.length > 2 * (dev.cfg.maxBytesPerMessage - FRAME_HEADER_BYTES - TILE_HEADER_BYTES)) dev.tvBigMs = nowMs;
       const tooBigFull = tvTab && dev.tvBigMs !== undefined && nowMs - dev.tvBigMs < 10_000;
-      let halfSend = halfProbe && (HALF_SCALE_VIDEO || dev.cfg.halfVideo || netHalf || tooBigFull ||
+      let halfSend = halfProbe && (HALF_SCALE_VIDEO || p4WeakVideo || dev.cfg.halfVideo || netHalf || tooBigFull ||
         (dev.videoSrcH != null && dev.videoSrcH > 0 && dev.videoSrcH <= YT_TV_HALF_MAX_H));
       // (24/09/2026) NHIP CAO CHUA DU: mot tab dashboard co anh dong NHO cung lam Chrome phat khung lien tuc ->
       // ca man hinh bi gui nua do phan giai, giao dien mo han (nguoi dung bao ngay). Phai co PHAN LON man hinh
@@ -3754,7 +3802,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
         let halfJpeg: Buffer | undefined;
         // (22/10/2026) Sunton: video khong can net tung diem -> tran q40 (tuning videoQCap) giup giam byte/khung
         // va thoi gian giai ma; bo dieu tiet van tu do ha/giu chat luong cho khung TINH (UI).
-        const videoQCap = tuning().videoQCap ?? 40;
+        const videoQCap = tuning().videoQCap ?? (p4WeakVideo ? P4_VIDEO_JPEG_QUALITY : 40);
         const baseQ = Math.min(dev.processor.tuning.jpegQuality, videoQCap);
         for (const factor of [1, 0.75, 0.55]) {
           const q = Math.max(20, Math.round(baseQ * factor));
@@ -3808,7 +3856,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       const why = (dev.slowWhy ??= { fps: 0, big: 0, dims: 0, sharp: 0, lastBytes: 0, lastW: 0, lastH: 0 });
       why.lastBytes = imgBuf.length;
       let slowReason: 'fps' | 'big' | 'dims' | 'sharp' = sharpRefresh ? 'sharp' : 'fps';
-      if (fps >= PASSTHROUGH_MIN_FPS && !dev.cfg.rotation) {
+      if (fps >= PASSTHROUGH_MIN_FPS && !dev.cfg.rotation && !isP4WeakWifi(dev)) {
         slowReason = 'big';
         const capBytes = dev.cfg.maxBytesPerMessage - FRAME_HEADER_BYTES - TILE_HEADER_BYTES;
         // (30/09/2026) NEN LAI CHO VUA. Do 30/09 (P4, YouTube, Chrome nen q40): khung Chrome TB ~28 KB, rat nhieu khung
@@ -4286,12 +4334,16 @@ export function runAdaptiveTick(): void {
     // de adaptive duoc phep ha q25-30 khi 2,4 GHz nghen roi tu nang lai dung muc da chon khi duong truyen khoe.
     const isWifiAdaptive = device.sb?.nw?.k === 'wifi' && device.cfg.fbBands;
     const qualityCap = isWifiAdaptive ? (device.qualityOverride ?? device.cfg.jpegQuality) : device.cfg.jpegQuality;
+    const p4Light = isLightUiPage(device);
+    const p4Mode = p4Light ? 'light' : isP4WeakWifi(device) ? 'video' : 'normal';
+    const devAny = device as unknown as Record<string, unknown>;
     let st = adaptiveStates.get(m.id);
-    if (!st) {
-      st = initialAdaptiveState(qualityCap, device.cfg.minFrameInterval, now);
-      // Bat dau o muc an toan, nhung baseIntervalMs giu nguyen tran thiet bi
-      // yeu cau -> nhanh hoi phuc van co duong rut ve tran do.
-      st.minFrameIntervalMs = device.tunedMinFrameIntervalMs ?? st.minFrameIntervalMs;
+    if (!st || devAny.__adaptivePageMode !== p4Mode) {
+      devAny.__adaptivePageMode = p4Mode;
+      const q0 = p4Light ? P4_UI_JPEG_QUALITY : qualityCap;
+      const iv0 = p4Light ? P4_UI_MIN_INTERVAL_MS : device.cfg.minFrameInterval;
+      st = initialAdaptiveState(q0, iv0, now);
+      st.minFrameIntervalMs = p4Light ? iv0 : (device.tunedMinFrameIntervalMs ?? st.minFrameIntervalMs);
       adaptiveStates.set(m.id, st);
     }
     // (25/09/2026) Thiet bi giai ma thang vao framebuffer (?fb=1, P4): nhan va giai ma chay SONG SONG, khung day du
@@ -4322,6 +4374,11 @@ export function runAdaptiveTick(): void {
     const cfgA = {
       ...DEFAULT_ADAPTIVE_CFG, maxQuality: qualityCap,
       ...(pinQuality ? { minQuality: device.cfg.jpegQuality } : {}), ...fbProfile, ...wifiProfile,
+      ...(p4Light ? {
+        minQuality: P4_UI_JPEG_QUALITY, maxQuality: P4_UI_JPEG_QUALITY,
+        maxBacklogBytes: Math.min(tun.maxBacklogBytes ?? 49_152, 49_152),
+        probeFloorTtlMs: 20_000, networkQualityFirst: true,
+      } : {}),
       // (26/10/2026) Panel nho: tran nhi 100 ms (>=10 fps). Bo dieu chinh dang ghim 150-200 ms du decode chi 55 ms,
       // trong khi link chi ~80 KB/s -> phi 2-3 lan nang luc. Giu 100 ms de con du dia cho nghen bat ngo.
       ...(pinQuality ? { maxIntervalMs: 100 } : {}),
@@ -4379,6 +4436,11 @@ export function runAdaptiveTick(): void {
       now
     );
     device.backlogSkipPeak = 0;
+    if (p4Light) {
+      const cq = Math.min(res.state.quality, P4_UI_JPEG_QUALITY);
+      if (cq !== res.state.quality) { res.state = { ...res.state, quality: cq }; res.changed = true; }
+      res.reason = `ui q${res.state.quality} (${res.reason})`;
+    }
     // (26/10/2026) Panel nho: nang chat luong NGAY trong state (bo dieu chinh khoi tao o san 40 va chi ha duoc,
     // khong tu len vi khong co mau decode) -> Youtube van mo du YAML dat q65.
     if (pinQuality && res.state.quality < device.cfg.jpegQuality) {
