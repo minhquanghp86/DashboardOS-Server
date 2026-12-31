@@ -1,3 +1,8 @@
+## V2.9.378 (31/12/2026) — Chống khung full-frame làm nét xen giữa video; tinh chỉnh ngân sách P4
+
+- **`scheduleSharpRefresh()`:** video P4 vẫn đang `mediaPlaying` thì KHÔNG ép gửi khung full 1024×600 sau 700 ms (trước đây xen khung nét 30–40 KB giữa video làm rớt fps, tăng byte, tốn WiFi); chỉ gửi khung nét khi video dừng/tạm dừng.
+- **Tinh chỉnh P4 Wi-Fi:** trần chất lượng nửa khung video mặc định q18; ngân sách video 110 KB/s (chừa ~45 KB/s cho tiếng YouTube + camera) thay 120 KB/s.
+- **Kiểm thử:** đo lại YouTube / IPTV / YouTube TV.
 ## V2.9.377 (31/12/2026) — Sửa P4 Wi-Fi kẹt nhịp khởi động 200 ms
 
 - **Nguyên nhân:** `tunedMinFrameIntervalMs` khởi tạo `SAFE_START_INTERVAL_MS=200`; với profile P4 Wi-Fi mới, adaptive khởi tạo state 50/66 ms nhưng không ghi đè `device.tunedMinFrameIntervalMs` (decideAdaptive không đổi nên không trả changed) → throttle vẫn dùng 200 ms = ~5 fps cho YouTube/IPTV.

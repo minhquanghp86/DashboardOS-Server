@@ -502,8 +502,8 @@ const P4_UI_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_UI_MIN_IN
 const P4_UI_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_UI_JPEG_QUALITY ?? '22', 10) || 22));
 const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_MIN_INTERVAL_MS ?? '50', 10) || 50);
 // (31/12/2026) Ngan sach byte/giay cho video P4 Wi-Fi: nhip = bytes/khung * 1000 / ngan sach (ke ca camera/audio).
-const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '120000', 10) || 120000);
-const P4_VIDEO_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '20', 10) || 20));
+const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '110000', 10) || 110000);
+const P4_VIDEO_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '18', 10) || 18));
 const P4_LOW_BW_HIGH_WATER = Math.max(32_768, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '65536', 10) || 65536);
 const P4_VIDEO_KINDS = new Set(['youtube','yttv','iptv','media','music','tiktok','vtvgo','phim','video']);
 const P4_HEAVY_KINDS = new Set([...P4_VIDEO_KINDS, 'camera','cams','call','__doorbell','doorbell']);
@@ -3576,6 +3576,23 @@ async function ensureDeviceAsyncInner(id: string, cfg: DeviceConfig): Promise<De
 // tab moi thiet bi mot ham") — moi tab (createTab()) chi can goi flushPending(dev), khong can tu dinh nghia lai
 // toan bo duong ong nen anh. Duong ong giai ma/nen/gui NGUYEN VEN nhu ban mot-tab: no thuoc ve THIET BI (cai gi
 // dang duoc GUI toi man hinh), khong thuoc ve tab nguon — chi NGUON (session nao dang active) doi khi chuyen tab.
+function scheduleSharpRefresh(dev: DeviceSession): void {
+  if (dev.sharpTimer) clearTimeout(dev.sharpTimer);
+  dev.sharpTimer = setTimeout(() => {
+    dev.sharpTimer = undefined;
+    if (devices.get(dev.deviceId) !== dev || dev.pendingB64 || !dev.lastVideoB64) return;
+    const at = dev.tabs.get(dev.activeTabKey);
+    // (31/12/2026) Video P4 Wi-Fi còn đang phát (mediaPlaying) thì KHÔNG ép khung full-frame làm nét:
+    // khung full 1024x600 ~30-40KB sẽ làm rớt fps/nghen; hẹn lại, khi video dừng mới gửi khung nét.
+    if (at?.mediaPlaying && dev.halfOn) { scheduleSharpRefresh(dev); return; }
+    dev.forceSharp = true;
+    dev.pendingB64 = dev.lastVideoB64;
+    dev.lastVideoB64 = undefined;
+    dev.prevFrameHash = -1;
+    if (!dev.throttleTimer) dev.throttleTimer = setTimeout(() => flushPending(dev), 0);
+  }, SHARP_REFRESH_MS);
+}
+
 async function flushPending(dev: DeviceSession): Promise<void> {
     dev.throttleTimer = undefined;
     // (23/09/2026) MOT KHUNG MOT LUC — xem `flushInFlight`. Khong BO khung o
@@ -3839,16 +3856,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
           dev.lastProcessedMs = Date.now();
           // Hen lam net: moi khung video moi dat lai dong ho.
           dev.lastVideoB64 = b64;
-          if (dev.sharpTimer) clearTimeout(dev.sharpTimer);
-          dev.sharpTimer = setTimeout(() => {
-            dev.sharpTimer = undefined;
-            if (devices.get(dev.deviceId) !== dev || dev.pendingB64 || !dev.lastVideoB64) return;
-            dev.forceSharp = true;
-            dev.pendingB64 = dev.lastVideoB64;
-            dev.lastVideoB64 = undefined;
-            dev.prevFrameHash = -1;
-            if (!dev.throttleTimer) dev.throttleTimer = setTimeout(() => flushPending(dev), 0);
-          }, SHARP_REFRESH_MS);
+          scheduleSharpRefresh(dev);
           return;
         }
       }
