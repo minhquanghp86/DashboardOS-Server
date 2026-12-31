@@ -1,3 +1,8 @@
+## V2.9.382 (31/12/2026) — Tinh chỉnh nóng chất lượng/ngân sách video P4 Wi-Fi
+
+- `src/tuning.ts`: thêm `p4VideoChromeQuality` (8–40, mặc định 12) và `p4VideoTargetBps` (50000–130000, mặc định 95000), đọc lại từ `/data/rwv-tuning.json` tối đa 2 s/lần — không cần restart để thử A/B.
+- `src/deviceManager.ts`: `p4VideoChromeQuality()`, `p4VideoTargetBps()` dùng trong `activateTab`, `videoScreencastQuality` (đổi tab áp dụng ngay) và nhịp động của nhánh gửi nửa khung trực tiếp.
+- **Kiểm thử:** đo YouTube/IPTV/YouTube TV với các mức q10/q12 và ngân sách 85–105 KB/s, chọn mức tối ưu có `loa tu choi 0 B`, backlog 0, gaps >80ms thấp.
 ## V2.9.381 (31/12/2026) — Hạ JPEG Chrome video P4 Wi-Fi về q12
 
 - Chrome capture trực tiếp 512×300 ở q25 cho khung 13,5 KB (Big Buck Bunny) → nhịp động ~142 ms (~7 fps). Hạ mặc định **q12** (env `CCR_P4_VIDEO_CHROME_QUALITY`) để khung ~6–8 KB, nhịp ~60–80 ms (12–15 fps, trần everyNthFrame=2 ~15 fps), tổng video+tiếng ~100–110 KB/s dưới trần Wi-Fi P4.

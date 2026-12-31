@@ -334,8 +334,9 @@ function videoScreencastQuality(dev: DeviceSession, fps: number, nowMs: number):
   const tab = dev.tabs.get(dev.activeTabKey);
   if (!tab || !tab.screencastOn || dev.cfg.rotation || PASSTHROUGH_MIN_FPS <= 0) return;
   if (isP4VideoTab(dev, tab)) {
-    if (tab.scQuality !== P4_VIDEO_CHROME_QUALITY && nowMs >= (dev.lowqBackoffUntil ?? 0)) {
-      setScreencastQuality(dev, tab, P4_VIDEO_CHROME_QUALITY, 'p4 video 512x300');
+    const p4q = p4VideoChromeQuality();
+    if (tab.scQuality !== p4q && nowMs >= (dev.lowqBackoffUntil ?? 0)) {
+      setScreencastQuality(dev, tab, p4q, 'p4 video 512x300');
     }
     return;
   }
@@ -527,6 +528,12 @@ function isP4VideoTab(dev: DeviceSession, tab: Tab | undefined): boolean {
 }
 function isP4VideoPage(dev: DeviceSession): boolean {
   return isP4VideoTab(dev, p4ActiveTab(dev));
+}
+function p4VideoChromeQuality(): number {
+  return Math.max(8, Math.min(40, tuning().p4VideoChromeQuality ?? P4_VIDEO_CHROME_QUALITY));
+}
+function p4VideoTargetBps(): number {
+  return Math.max(50_000, Math.min(130_000, tuning().p4VideoTargetBps ?? P4_VIDEO_TARGET_BPS));
 }
 function p4ScreencastDims(dev: DeviceSession, tab: Tab): { maxWidth: number; maxHeight: number } {
   if (isP4VideoTab(dev, tab)) {
@@ -3325,7 +3332,7 @@ async function activateTab(dev: DeviceSession, key: string): Promise<void> {
   if (!next.screencastOn) {
     const canPassthrough = PASSTHROUGH_MIN_FPS > 0 && dev.cfg.maxBytesPerMessage >= 131072;
     const p4VideoTab = isP4VideoTab(dev, next);
-    const screencastQuality = p4VideoTab ? P4_VIDEO_CHROME_QUALITY : (canPassthrough ? dev.cfg.jpegQuality : SCREENCAST_JPEG_QUALITY);
+    const screencastQuality = p4VideoTab ? p4VideoChromeQuality() : (canPassthrough ? dev.cfg.jpegQuality : SCREENCAST_JPEG_QUALITY);
     // (30/09/2026) Thu lai: dieu huong doi goc (tien trinh dung trang doi) co the lam lenh nay tra "Not attached to an
     // active page" trong mot khoang ngan. Chi danh dau screencastOn khi THAT SU bat duoc — truoc day danh dau bat ke,
     // tab khong bao gio phat khung cho toi lan chuyen tab sau (man hinh dung hinh).
@@ -3710,7 +3717,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
         try { meta = await sharp(imgBuf).metadata(); } catch { meta = undefined; }
         const halfW = Math.ceil(dev.cfg.width / 2), halfH = Math.ceil(dev.cfg.height / 2);
         if (meta?.width && meta?.height && meta.width <= halfW + 2 && meta.height <= halfH + 2 && imgBuf.length <= capBytes) {
-          const iv = Math.max(P4_VIDEO_MIN_INTERVAL_MS, Math.min(180, Math.ceil(imgBuf.length * 1000 / P4_VIDEO_TARGET_BPS)));
+          const iv = Math.max(P4_VIDEO_MIN_INTERVAL_MS, Math.min(180, Math.ceil(imgBuf.length * 1000 / p4VideoTargetBps())));
           (dev as unknown as { p4VideoIntervalMs?: number }).p4VideoIntervalMs = iv;
           const out = {
             rects: [{ x: 0, y: 0, w: dev.cfg.width, h: dev.cfg.height, data: imgBuf }],

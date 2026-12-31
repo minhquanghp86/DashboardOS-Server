@@ -48,6 +48,10 @@ export type Tuning = {
   /** (15/10/2026) Bao lau sau khi VUA bat khung nua vi nghen, bo dieu tiet KHONG gian nhip vi ton dong (khung nua da giam
    *  4x byte, tu xa duoc; gian nhip thi ~50 s moi hoi). Mac dinh HALF_GRACE_MS = 8 s; 0 = tat. */
   halfGraceMs?: number;
+  /** (31/12/2026) Chat luong JPEG Chrome capture truc tiep 512x300 cho video P4 Wi-Fi (mac dinh 12; 8..40). */
+  p4VideoChromeQuality?: number;
+  /** (31/12/2026) Ngan sach byte/s video P4 Wi-Fi (mac dinh 95000; 50000..130000) -> nhip dong frameBytes*1000/budget. */
+  p4VideoTargetBps?: number;
 };
 
 const FILE = process.env.TUNING_FILE || '/data/rwv-tuning.json';
@@ -77,6 +81,8 @@ export function sanitizeTuning(j: unknown): Tuning {
   const hg = num(o.halfGraceMs, 0, 60_000); if (hg !== undefined) t.halfGraceMs = Math.round(hg);
   const vq = num(o.videoQCap, 20, 90); if (vq !== undefined) t.videoQCap = Math.round(vq);
   const a = num(o.fullFrameAreaThreshold, 0.05, 1); if (a !== undefined) t.fullFrameAreaThreshold = a;
+  const pq = num(o.p4VideoChromeQuality, 8, 40); if (pq !== undefined) t.p4VideoChromeQuality = Math.round(pq);
+  const pb = num(o.p4VideoTargetBps, 50_000, 130_000); if (pb !== undefined) t.p4VideoTargetBps = Math.round(pb);
   return t;
 }
 
