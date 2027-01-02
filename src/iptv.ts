@@ -21,6 +21,7 @@ import crypto from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { cleanSdPath, fmScreenName, sdLs, sdReadText } from './fileManager.js';
 import { camHostOf, cameraDevices } from './camProxy.js';
+import { repairVtvChannel } from './vtvSourceFix.js';
 
 // (13/10/2026) The IPTV (trang Dashboard): nut "phat tren man" — hook do src/index.ts gan (o day khong duoc import
 // deviceManager vi se tao vong). screens() = man dang ket noi (kem ten nguoi dung dat); cast() gui lenh mo URL.
@@ -48,6 +49,8 @@ export interface Channel {
   url: string;
   /** User-Agent / Referer / Origin / Cookie rieng cua kenh (EXTVLCOPT, EXTHTTP, hau to "|k=v"). */
   headers?: Record<string, string>;
+  /** (02/01/2027) tvg-id trong #EXTINF (dung de sua URL VTV theo ID nhu VtvSourceFix). */
+  tvgId?: string;
   kind: StreamKind;
   /** DRM KHONG phat duoc (Widevine / PlayReady / ClearKey thieu khoa). */
   drm?: boolean;
@@ -260,6 +263,7 @@ export function parseM3u(text: string, listId: string): { channels: Channel[]; s
     };
     const logo = a['tvg-logo'] || a['logo'];
     if (logo && /^https?:\/\//i.test(logo)) ch.logo = logo;
+    if (a['tvg-id']) ch.tvgId = a['tvg-id'];
     if (Object.keys(h).length) ch.headers = h;
     if (isDrm) ch.drm = true;
     if (ck) ch.ck = ck;
@@ -428,9 +432,13 @@ async function loadList(l: IptvList, force: boolean): Promise<ListState> {
       try { text = await fs.promises.readFile(cacheFile(l.id), 'utf8'); stale = true; } catch { text = null; }
     }
     const parsed = text ? parseM3u(text, l.id) : { channels: [], skipped: 0 };
-    const st: ListState = { at: Date.now(), channels: parsed.channels, skipped: parsed.skipped, error, stale };
+    // (02/01/2027) Sua URL kenh VTV (vmttv/tv360 & freem3u hay loi) sang luong VTV Digital chinh thuc.
+    const channels = parsed.channels.map(repairVtvChannel);
+    const vtvFixed = channels.reduce((n, c, i) => n + (c.url !== parsed.channels[i].url ? 1 : 0), 0);
+    const st: ListState = { at: Date.now(), channels, skipped: parsed.skipped, error, stale };
     state.set(l.id, st);
     console.log(`[iptv] danh sach "${l.name}" (${hostOf(l.url)}): ${parsed.channels.length} kenh` +
+      (vtvFixed ? `, sua ${vtvFixed} kenh VTV sang VTV Digital` : '') +
       (parsed.skipped ? `, bo ${parsed.skipped} (khong phai http)` : '') + (error ? ` — LOI: ${error}${stale ? ' (dung ban luu)' : ''}` : ''));
     return st;
   })().finally(() => inflight.delete(l.id));

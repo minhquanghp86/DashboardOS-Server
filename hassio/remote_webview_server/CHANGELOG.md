@@ -1,3 +1,17 @@
+## V2.9.398 (02/01/2027) — Sửa nguồn kênh VTV trong ứng dụng IPTV (VTV Digital, như bản TVBox 2.52.20)
+
+- **Lỗi:** nguồn `vuminhthanh12` (`vmttv`) trỏ VTV2/VTV3/VTV4/VTV6–VTV9, VTV5 Tây Nam Bộ/Tây Nguyên tới
+  `https://vmttv.dpdns.org/tv360/?id=...` — worker đã hỏng (404 / không kết nối / 302 Error.mp4); VTV1/VTV5 dùng
+  `freem3u.xyz` nên lúc được lúc không → VTV1/VTV2 chập chờn, VTV3 không phát được.
+- **Sửa:** thêm `src/vtvSourceFix.ts` (`repairVtvChannel`): tự thay URL các kênh **VTV1–VTV9, VTV5 Tây Nam Bộ
+  (vtv5tnb), VTV5 Tây Nguyên (vtv5tn)** bằng luồng chính thức VTV Digital
+  `https://vtvgolive-sctvdrm.vtvdigital.vn/manifest/<slug>/master.m3u8` (HLS thường, không DRM); nhận diện theo
+  `tvg-id` (mới lưu `tvgId` từ `#EXTINF`) hoặc tên kênh (bỏ dấu, bỏ hậu tố HD/FHD/4K/SD); ép `kind: hls`,
+  bỏ header/ClearKey/DASH cũ, giữ nguyên id/tên/nhóm/logo để yêu thích & gần đây không đổi. VTV10 vẫn phụ thuộc nguồn
+  (VTV Digital trả 400).
+- `loadList()` áp dụng cho mọi danh sách (kể cả bản lưu khi mất mạng) và log số kênh VTV đã sửa; host VTV Digital được
+  proxy `/iptv/p` cho phép qua danh sách kênh sau khi sửa.
+- **Kiểm thử:** unit `vtvSourceFix.test.ts` (5 ca); test thực tế probe + phát trên P4 VTV1/VTV2/VTV3 (kèm VTV5 TNB/TN).
 ## V2.9.397 (02/01/2027) — Fallback Piper thực sự khi VieNeu lỗi
 
 - `speakOnPanel()` thử lần lượt danh sách TTS: `tts.vieneu_tts` → TTS tên `vieneu` → `piper` → TTS đầu tiên;
