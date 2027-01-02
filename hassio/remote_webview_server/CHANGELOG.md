@@ -1,3 +1,9 @@
+## V2.9.390 (02/01/2027) — Nâng chất lượng video P4 lên 512×300 q45, ngân sách 500 KB/s, highwater 96 KB
+
+- **Lý do:** người dùng yêu cầu chất lượng cao hơn nữa (thường để q40–50+) nhưng vẫn giữ fps, sẽ dời P4 xa nguồn nhiễu dongle biến tần. Đo trên kênh sạch (dongle chưa theo kênh): 512×300 q45 cho khung ~20–21 KB, 15 fps, ~320 KB/s video, audio sạch (chỉ 2 khung rớt/45 s do ngưỡng tồn đọng 64 KB cũ).
+- **Mặc định mới:** `p4VideoChromeQuality=45`, `p4VideoTargetBps=500000` (512×300, PPA 2× lên 1024×600). `P4_LOW_BW_HIGH_WATER` lên **98304 B** (96 KB) và có thể chỉnh nóng qua tuning `wsHighWaterBytes` (32768..131072) — áp dụng cho cả ngưỡng bỏ khung lẫn ngưỡng giãn nhịp (0,75×), tránh rớt khung vô ích khi khung ~20 KB.
+- Mở rộng trần tuning `p4VideoTargetBps` lên 800 KB/s (từ 2.9.389) để còn dư địa thử q50+ nếu P4 dời xa nguồn nhiễu hơn nữa.
+- **Kiểm thử:** đo q45/q50 trên kênh sạch trước/sau khi dongle theo kênh; cập nhật tài liệu.
 ## V2.9.389 (02/01/2027) — Nâng trần ngân sách video P4 lên 800 KB/s để thử q40–q60
 
 - Mở rộng `p4VideoTargetBps` (tuning + clamp) từ 400 KB/s lên **800 KB/s** để thử chất lượng **q40–q60** ở 15 fps (512×300 q45–q50 cần ~350–420 KB/s video; trước đây bị clamp 400 KB/s nên nhịp bị giới hạn dưới 15 fps).

@@ -519,11 +519,16 @@ const P4_UI_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_UI_MIN_IN
 const P4_UI_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_UI_JPEG_QUALITY ?? '22', 10) || 22));
 const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_MIN_INTERVAL_MS ?? '50', 10) || 50);
 // (31/12/2026) Ngan sach byte/giay cho video P4 Wi-Fi: nhip = bytes/khung * 1000 / ngan sach (ke ca camera/audio).
-const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '220000', 10) || 220000);
+const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '500000', 10) || 500000);
 const P4_VIDEO_JPEG_QUALITY = Math.max(12, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '16', 10) || 16));
 // (31/12/2026) Chat luong JPEG Chrome khi chinh Chrome capture nua 512x300 cho video P4 (bo sharp resize tren server).
-const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '18', 10) || 18));
-const P4_LOW_BW_HIGH_WATER = Math.max(32_768, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '65536', 10) || 65536);
+const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '45', 10) || 45));
+const P4_LOW_BW_HIGH_WATER = Math.max(32_768, Math.min(131_072, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '98304', 10) || 98304));
+// (02/01/2027) P4 Wi-Fi: tran ton dong cho phep tinh chinh nong qua tuning wsHighWaterBytes (32768..131072).
+function p4HighWaterBytes(): number {
+  const t = tuning().wsHighWaterBytes;
+  return Math.max(32_768, Math.min(131_072, t ?? P4_LOW_BW_HIGH_WATER));
+}
 const P4_VIDEO_KINDS = new Set(['youtube','yttv','iptv','media','music','tiktok','vtvgo','phim','video']);
 const P4_HEAVY_KINDS = new Set([...P4_VIDEO_KINDS, 'camera','cams','call','__doorbell','doorbell']);
 function isP4WeakWifi(dev: DeviceSession): boolean {
@@ -3143,7 +3148,7 @@ async function createTab(dev: DeviceSession, key: string, kind: string, pinned: 
           : isP4VideoPage(dev) ? ((dev as unknown as { p4VideoIntervalMs?: number }).p4VideoIntervalMs ?? P4_VIDEO_MIN_INTERVAL_MS) : 0;
         if (baseIv > 0) {
           effInterval = Math.max(effInterval, baseIv);
-          if (broadcaster.backlogBytes(dev.deviceId) > P4_LOW_BW_HIGH_WATER * 0.75) effInterval = Math.max(effInterval, baseIv * 2);
+          if (broadcaster.backlogBytes(dev.deviceId) > p4HighWaterBytes() * 0.75) effInterval = Math.max(effInterval, baseIv * 2);
         }
       }
       const delay = Math.max(0, effInterval - (Number.isFinite(since) ? since : 0));
@@ -3688,7 +3693,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       // đường truyền 2,4 GHz có mất gói/spike; adaptive cũng thấy tồn đọng sớm hơn (maxBacklogBytes 128 KB).
       const isWifiDev = dev.sb?.nw?.k === 'wifi';
       const highWater = isP4WeakWifi(dev)
-        ? Math.min(tuning().wsHighWaterBytes ?? P4_LOW_BW_HIGH_WATER, P4_LOW_BW_HIGH_WATER)
+        ? p4HighWaterBytes()
         : (tuning().wsHighWaterBytes ?? (isWifiDev ? 131_072 : WS_HIGH_WATER_BYTES));
       // (01/10/2026) NGHEN -> NUA DO PHAN GIAI (chi thiet bi half=1: P4). Do that 01/10 sang: YouTube thuong khung day du
       // ~42 KB, WiFi P4 yeu di -> ton dong 200 -> 934 KB, ping P4 2 s, WebSocket roi/noi lai, dung hinh ~40 s moi lan.
