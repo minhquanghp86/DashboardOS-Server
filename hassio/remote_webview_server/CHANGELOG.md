@@ -1,3 +1,9 @@
+## V2.9.387 (02/01/2027) — Cho capture video P4 rộng hơn nửa màn (640×375/768×450) + chọn kênh Wi-Fi 11 sạch
+
+- **Wi-Fi:** phát hiện kênh 6 có AP lân cận `DU61540998` (−46 dBm) cùng kênh gây mất gói; kênh 11 sạch (chỉ −93 dBm) cho P4 ping 0% loss ~13 ms và TCP thô **442–713 KB/s** (kênh 6/1 chỉ 300–400 KB/s kèm 4–80% loss khi tải). Đã đổi Xiaomi 2.4G về **kênh 11** (chờ ~90 s sau đổi để P4 ổn định).
+- **Server:** `p4VideoCaptureWidth` trước bị kẹp ≤ nửa màn (512) nên tuning 640 vẫn capture 512×300. Nay cho tới chính chiều rộng màn, **làm tròn bội số 16 px** (JPEG decoder phần cứng P4 yêu cầu; lệch sẽ rơi về giải mã phần mềm).
+- Đo trên kênh 11 (YouTube, 30 s): 512×300 q30 ngân sách 300 KB/s → **15,0 fps, 248 KB/s video, 0 khung bỏ, backlog 0, audio gap max 174 ms, `loa tu choi 0 B`**.
+- **Kiểm thử tiếp:** 640×375 q20–25 và 768×450, kiểm tra ổn định dài hơn + audio-diag.
 ## V2.9.386 (02/01/2027) — Nâng chất lượng video P4 Wi-Fi: capture 512×300 q25, ngân sách 200 KB/s
 
 - **Lý do:** bản 2.9.385 dùng 384×225 q10 (JPEG ~5 KB/khung, phóng 2,67×) làm video YouTube/IPTV/YouTube TV vỡ hình, chữ/chi tiết không rõ. Đo lại Wi-Fi P4 (kênh 1, RSSI −49 dBm): TCP thô 310–555 KB/s (trước đây 156–178 KB/s) → đủ chỗ cho chất lượng cao hơn ở 15 fps.

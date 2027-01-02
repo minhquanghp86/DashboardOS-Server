@@ -547,9 +547,13 @@ function p4VideoTargetBps(): number {
 }
 const P4_VIDEO_CAPTURE_WIDTH = Math.max(256, Math.min(1024, parseInt(process.env.CCR_P4_VIDEO_CAPTURE_WIDTH ?? '512', 10) || 512));
 function p4VideoCaptureWidth(dev: DeviceSession): number {
-  const max = Math.ceil(dev.cfg.width / 2);
-  const def = Math.min(max, P4_VIDEO_CAPTURE_WIDTH);
-  return Math.max(Math.min(256, max), Math.min(max, Math.round(tuning().p4VideoCaptureWidth ?? def)));
+  // (02/01/2027) Cho phep capture toi da bang chieu rong man (P4 PPA phong tu ty le bat ky); lam tron 16 px vi
+  // JPEG decoder phan cung cua P4 yeu cau width chia het cho 16 (neu lech -> roi ve giai ma phan mem rat cham).
+  const max = Math.round(dev.cfg.width / 16) * 16;
+  const def = Math.min(max, Math.round(P4_VIDEO_CAPTURE_WIDTH / 16) * 16);
+  const raw = tuning().p4VideoCaptureWidth ?? def;
+  const w = Math.round(raw / 16) * 16;
+  return Math.max(256, Math.min(max, w));
 }
 function p4ScreencastDims(dev: DeviceSession, tab: Tab): { maxWidth: number; maxHeight: number } {
   if (isP4VideoTab(dev, tab)) {
