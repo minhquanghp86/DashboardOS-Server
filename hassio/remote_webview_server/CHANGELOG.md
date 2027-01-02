@@ -1,3 +1,9 @@
+## V2.9.392 (02/01/2027) — Video P4 768×450 (thay 512×300), chất lượng theo thang 40/50/60%, tự hạ q thật sự khi rớt khung + tự hồi
+
+- **Mờ do độ phân giải:** 512×300 phóng 2× bằng PPA vẫn bị mềm/khối. Đo tại vị trí mới (kênh 11, P4 gần AP): **768×450 q20–q22 chạy 15,03 fps, 359 KB/s, JPEG ~30 KB, 0 khung bỏ, backlog 0, `loa tu choi 0 B`, gap audio max 190 ms** (P4 giải mã 6,9 ms + PPA 21 ms). Đổi mặc định capture **768×450**, q mặc định **22**.
+- **Thang chất lượng panel:** `rwv.quality` % giờ là thang tương đối: 50% → q22 (768×450, ~360 KB/s @15fps); 40% → q19; 60% → q26; 70% → q29; 80% → q32; 90% → q36 (kẹp 10–45). Trước đây lấy thẳng % làm JPEG q (q50 quá lớn).
+- **Sửa auto-cap:** chỉ hạ chất lượng khi **thực sự có khung bị bỏ vì backlog > trần** (không hạ sớm ở 75% trần như 2.9.391 — trước đây bị tụt q liên tục 50→45→40→35… do gai mạng thoáng qua). Mỗi lần hạ 4 bậc, sàn 12; khi đường truyền ổn định 60 s (backlog < 25% trần) tự thử nâng lại 2 bậc (tối thiểu 30 s giữa 2 lần), tránh kẹt ở chất lượng thấp.
+- **Kiểm thử:** đo lại YouTube / YouTube TV / IPTV trên kênh 11 với mặc định mới; unit tests.
 ## V2.9.391 (02/01/2027) — Tôn trọng "Chất lượng hình ảnh" 40/50+ và tự hạ chất lượng khi nghẽn để giữ 15 fps
 
 - **Ánh xạ cài đặt:** mục **Cài đặt → Chất lượng hình ảnh** (`rwv.quality`, đang đặt 40%) trước đây **bị bỏ qua** ở đường video P4 Wi-Fi (server luôn dùng hằng số riêng). Nay: thứ tự ưu tiên **tuning `p4VideoChromeQuality` > `qualityOverride` (người dùng) > mặc định 45**. Đặt 40 → q40, 50 → q50, 60+ → q60+.

@@ -248,6 +248,7 @@ export type DeviceSession = {
   p4QCap?: number;
   p4QTabKey?: string;
   p4QChangedAt?: number;
+  p4QGoodSince?: number;
 };
 
 /** (26/09/2026 OS-2) Mot "ung dung" = mot Chromium target/session rieng cua MOT thiet bi. */
@@ -527,7 +528,7 @@ const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_
 const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '500000', 10) || 500000);
 const P4_VIDEO_JPEG_QUALITY = Math.max(12, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '16', 10) || 16));
 // (31/12/2026) Chat luong JPEG Chrome khi chinh Chrome capture nua 512x300 cho video P4 (bo sharp resize tren server).
-const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '45', 10) || 45));
+const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '22', 10) || 22));
 const P4_LOW_BW_HIGH_WATER = Math.max(32_768, Math.min(131_072, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '98304', 10) || 98304));
 // (02/01/2027) P4 Wi-Fi: tran ton dong cho phep tinh chinh nong qua tuning wsHighWaterBytes (32768..131072).
 function p4HighWaterBytes(): number {
@@ -551,24 +552,27 @@ function isP4VideoPage(dev: DeviceSession): boolean {
 }
 /** (02/01/2027) Chat luong video P4: tuning (thu/ghi de) > muc nguoi dung dat o Cai dat (rwv.quality) > mac dinh. */
 function p4VideoTargetQuality(dev: DeviceSession): number {
+  // (02/01/2027) Muc "Chất lượng hình ảnh" % cua panel la thang tuong doi (khong phai JPEG q thuan):
+  // 50% -> q22 voi capture 768x450 (~360 KB/s @15fps, do sach tren kenh 11 sau khi don P4); 40% -> q19; 60% -> q26...
   const tq = tuning().p4VideoChromeQuality;
+  if (tq != null) return Math.max(8, Math.min(90, Math.round(tq)));
   const uq = dev.qualityOverride && dev.qualityOverride > 0 ? dev.qualityOverride : 0;
-  const q = tq ?? (uq || P4_VIDEO_CHROME_QUALITY);
-  return Math.max(8, Math.min(90, Math.round(q)));
+  if (uq) return Math.max(10, Math.min(45, Math.round(22 + (uq - 50) * 0.35)));
+  return P4_VIDEO_CHROME_QUALITY;
 }
 /** Chat luong hieu dung: tran tren nhu tren nhung co the bi ha tam thoi boi p4QCap khi nghen (giu fps). */
 function p4VideoEffectiveQuality(dev: DeviceSession, tab: Tab | undefined): number {
   const target = p4VideoTargetQuality(dev);
   const tk = tab?.key || dev.activeTabKey;
   if (dev.p4QTarget !== target || dev.p4QTabKey !== tk) {
-    dev.p4QTarget = target; dev.p4QTabKey = tk; dev.p4QCap = target;
+    dev.p4QTarget = target; dev.p4QTabKey = tk; dev.p4QCap = target; dev.p4QGoodSince = undefined;
   }
-  return Math.max(20, Math.min(target, dev.p4QCap ?? target));
+  return Math.max(12, Math.min(target, dev.p4QCap ?? target));
 }
 function p4VideoTargetBps(): number {
   return Math.max(50_000, Math.min(800_000, tuning().p4VideoTargetBps ?? P4_VIDEO_TARGET_BPS));
 }
-const P4_VIDEO_CAPTURE_WIDTH = Math.max(256, Math.min(1024, parseInt(process.env.CCR_P4_VIDEO_CAPTURE_WIDTH ?? '512', 10) || 512));
+const P4_VIDEO_CAPTURE_WIDTH = Math.max(256, Math.min(1024, parseInt(process.env.CCR_P4_VIDEO_CAPTURE_WIDTH ?? '768', 10) || 768));
 function p4VideoCaptureWidth(dev: DeviceSession): number {
   // (02/01/2027) Cho phep capture toi da bang chieu rong man (P4 PPA phong tu ty le bat ky); lam tron 16 px vi
   // JPEG decoder phan cung cua P4 yeu cau width chia het cho 16 (neu lech -> roi ve giai ma phan mem rat cham).
@@ -3729,13 +3733,13 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       // (02/01/2027) P4 video: nghen som (ton dong > 75% tran) -> ha chat luong Chrome tung buoc 5 thay vi de tut fps.
       // Nguoi dung van dat duoc 40/50+/tuy chon; neu duong truyen khong tai noi, chat luong tu giam de giu nhip 15 fps.
       const capTab = dev.tabs.get(dev.activeTabKey);
-      if (isP4WeakWifi(dev) && isP4VideoPage(dev) && capTab?.screencastOn && backlog > highWater * 0.75) {
+      if (isP4WeakWifi(dev) && isP4VideoPage(dev) && capTab?.screencastOn && backlog > highWater) {
         const eff = p4VideoEffectiveQuality(dev, capTab);
-        if (eff > 20 && Date.now() - (dev.p4QChangedAt ?? 0) > 8000) {
-          const next = Math.max(20, eff - 5);
-          dev.p4QCap = next; dev.p4QChangedAt = Date.now();
+        if (eff > 12 && Date.now() - (dev.p4QChangedAt ?? 0) > 8000) {
+          const next = Math.max(12, eff - 4);
+          dev.p4QCap = next; dev.p4QChangedAt = Date.now(); dev.p4QGoodSince = undefined;
           setScreencastQuality(dev, capTab, next, `p4 video giam q do nghen (${backlog}B)`);
-          console.log(`[quality] ${dev.deviceId}: video P4 giam q ${eff} -> ${next} (ton dong ${backlog}B > ${Math.round(highWater * 0.75)}B)`);
+          console.log(`[quality] ${dev.deviceId}: video P4 giam q ${eff} -> ${next} (ton dong ${backlog}B > ${highWater}B)`);
         }
       }
       if (backlog > highWater) {
@@ -3773,10 +3777,22 @@ async function flushPending(dev: DeviceSession): Promise<void> {
         // (31/12/2026) Duong truc tiep quay som (truoc videoScreencastQuality) -> tu ap dung lai chat luong/kich thuoc
         // capture khi /data/rwv-tuning.json doi (truoc day chi doi duoc khi doi tab/khong o duong truc tiep).
         if (at?.screencastOn) {
-          const wantQ = p4VideoEffectiveQuality(dev, at);
+          const targetQ = p4VideoTargetQuality(dev);
+          let wantQ = p4VideoEffectiveQuality(dev, at);
+          const nowQ = Date.now();
+          // (02/01/2027) Neu da bi ha q truoc do va duong truyen on dinh 60 s (khong nghen) -> thu lai tang 2 bac.
+          if (wantQ < targetQ && backlog < highWater * 0.25) {
+            dev.p4QGoodSince ??= nowQ;
+            if (nowQ - dev.p4QGoodSince > 60_000 && nowQ - (dev.p4QChangedAt ?? 0) > 30_000) {
+              wantQ = Math.min(targetQ, wantQ + 2);
+              dev.p4QCap = wantQ; dev.p4QChangedAt = nowQ; dev.p4QGoodSince = undefined;
+            }
+          } else {
+            dev.p4QGoodSince = undefined;
+          }
           const wd = p4ScreencastDims(dev, at);
           if ((at.scQuality !== wantQ || at.scW !== wd.maxWidth || at.scH !== wd.maxHeight)
-              && Date.now() >= (dev.lowqBackoffUntil ?? 0)) {
+              && nowQ >= (dev.lowqBackoffUntil ?? 0)) {
             setScreencastQuality(dev, at, wantQ, `p4 video ${wd.maxWidth}x${wd.maxHeight}`);
           }
         }
