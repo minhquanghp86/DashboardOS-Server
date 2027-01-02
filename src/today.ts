@@ -46,12 +46,20 @@ export function shouldGreet(o: { minute: number; date: string; window: [number, 
   return !!o.window && o.minute >= o.window[0] && o.minute < o.window[1] && o.lastDate !== o.date;
 }
 
-/** Chon TTS de doc tren panel: uu tien VieNeu (tts.vieneu_tts), sau do moi TTS co ten vieNeu, roi Piper, cuoi cung TTS dau tien. */
+/** Thu tu TTS de doc tren panel: VieNeu (tts.vieneu_tts) -> TTS ten vieNeu -> Piper -> TTS dau tien. */
+export function pickPanelTtsEngines(tts: string[]): string[] {
+  const out: string[] = [];
+  const add = (id: string | undefined) => { if (id && !out.includes(id)) out.push(id); };
+  add(tts.find((id) => id === 'tts.vieneu_tts'));
+  add(tts.find((id) => /vieneu/i.test(id)));
+  add(tts.find((id) => /piper/i.test(id)));
+  add(tts[0]);
+  return out;
+}
+
+/** Chon TTS uu tien de doc tren panel (phan tu dau cua danh sach fallback). */
 export function pickPanelTtsEngine(tts: string[]): string | undefined {
-  return tts.find((id) => id === 'tts.vieneu_tts')
-    ?? tts.find((id) => /vieneu/i.test(id))
-    ?? tts.find((id) => /piper/i.test(id))
-    ?? tts[0];
+  return pickPanelTtsEngines(tts)[0];
 }
 
 export interface TodayEvent { title: string; start: string; allDay: boolean }

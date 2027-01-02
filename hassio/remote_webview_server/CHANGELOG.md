@@ -1,3 +1,9 @@
+## V2.9.397 (02/01/2027) — Fallback Piper thực sự khi VieNeu lỗi
+
+- `speakOnPanel()` thử lần lượt danh sách TTS: `tts.vieneu_tts` → TTS tên `vieneu` → `piper` → TTS đầu tiên;
+  nếu `tts.speak` với VieNeu lỗi thì tự thử engine kế tiếp (Piper) thay vì trả lỗi ngay.
+- Thêm `pickPanelTtsEngines()` + unit test thứ tự fallback; giữ `pickPanelTtsEngine()` tương thích.
+
 ## V2.9.396 (02/01/2027) — Đọc trên panel ưu tiên VieNeu (fallback Piper)
 
 - `speakOnPanel()` (bản tin buổi sáng + lệnh "Đọc" trên màn hình) chọn TTS theo thứ tự:

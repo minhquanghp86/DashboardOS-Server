@@ -11,7 +11,7 @@ import { allCalendarEvents } from './calendarSource.js';
 import { callService, getRegistry, getStates, haFetch, haReady, wsCalls } from './haSettings.js';
 import { buildTodoLists, todoItemsOf } from './homeModel.js';
 import { findDeviceByMac, macFromDeviceId } from './settingsModel.js';
-import { BriefingInput, TodayEvent, briefingText, deviceClock, greeting, pickPanelTtsEngine } from './today.js';
+import { BriefingInput, TodayEvent, briefingText, deviceClock, greeting, pickPanelTtsEngines } from './today.js';
 import { getWeatherMini } from './weatherMini.js';
 
 export interface TodayView extends BriefingInput { date: string; briefing: string }
@@ -66,8 +66,11 @@ export async function speakOnPanel(deviceId: string, message: string): Promise<s
   const mp = reg.entities.find((e) => e.device_id === dev.id && e.entity_id.startsWith('media_player.') && !e.disabled_by)?.entity_id;
   if (!mp) return 'thiet bi khong co media_player';
   const tts = (await getStates()).map((s) => s.entity_id).filter((id) => id.startsWith('tts.'));
-  const engine = pickPanelTtsEngine(tts);
-  if (!engine) return 'HA chua co dich vu TTS (vd VieNeu/Piper)';
-  const ok = await callService({ domain: 'tts', service: 'speak', data: { entity_id: engine, media_player_entity_id: mp, message } }).catch(() => false);
-  return ok ? null : 'goi tts.speak that bai';
+  const engines = pickPanelTtsEngines(tts);
+  if (!engines.length) return 'HA chua co dich vu TTS (vd VieNeu/Piper)';
+  for (const engine of engines) {
+    const ok = await callService({ domain: 'tts', service: 'speak', data: { entity_id: engine, media_player_entity_id: mp, message } }).catch(() => false);
+    if (ok) return null;
+  }
+  return 'goi tts.speak that bai';
 }
