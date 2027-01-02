@@ -1,3 +1,8 @@
+## V2.9.393 (02/01/2027) — Sửa auto-cap không tụt q lúc mở video; chặn q≤22 tại 768×450 (giới hạn khung 32 KB)
+
+- **Lỗi 2.9.392:** ngay khi mở YouTube, backlog đột biến lúc nạp trang (>96 KB) làm auto-cap hạ q22→q18 → cả video bị mờ. Nguyên nhân: auto-cap tính cả giai đoạn nạp trang; ngoài ra đặt mức 60% (→q26) cho khung >32 KB vượt `max_bytes_per_msg` của P4 (32768) → rơi đường chậm, heap tụt 23,8 KB, adaptive giãn nhịp còn 2,5 fps và WS watchdog restart.
+- **Sửa:** reset cap/đồng hồ khi đổi tab/URL hoặc resume sau >3 s; chỉ auto-hạ sau khi video đã chạy ổn định **20 s** (bỏ qua burst nạp trang). Thang chất lượng `50%+` giữ tối đa **q22** (khung ~21–30 KB, dưới trần 32 KB); `40%` ~ q19; dưới nữa giảm dần. Mục tiêu: 768×450 q22 ổn định 15 fps, không rơi đường chậm.
+- **Kiểm thử:** sau reboot P4, mở YouTube ở 50%: 15,0 fps, 361 KB/s, skipped 0, backlog 0, heap 53 KB; đo lại 3 ứng dụng; full unit.
 ## V2.9.392 (02/01/2027) — Video P4 768×450 (thay 512×300), chất lượng theo thang 40/50/60%, tự hạ q thật sự khi rớt khung + tự hồi
 
 - **Mờ do độ phân giải:** 512×300 phóng 2× bằng PPA vẫn bị mềm/khối. Đo tại vị trí mới (kênh 11, P4 gần AP): **768×450 q20–q22 chạy 15,03 fps, 359 KB/s, JPEG ~30 KB, 0 khung bỏ, backlog 0, `loa tu choi 0 B`, gap audio max 190 ms** (P4 giải mã 6,9 ms + PPA 21 ms). Đổi mặc định capture **768×450**, q mặc định **22**.

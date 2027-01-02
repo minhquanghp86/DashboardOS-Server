@@ -249,6 +249,9 @@ export type DeviceSession = {
   p4QTabKey?: string;
   p4QChangedAt?: number;
   p4QGoodSince?: number;
+  p4QStartMs?: number;
+  p4QSeenAt?: number;
+  p4QUrl?: string;
 };
 
 /** (26/09/2026 OS-2) Mot "ung dung" = mot Chromium target/session rieng cua MOT thiet bi. */
@@ -557,16 +560,23 @@ function p4VideoTargetQuality(dev: DeviceSession): number {
   const tq = tuning().p4VideoChromeQuality;
   if (tq != null) return Math.max(8, Math.min(90, Math.round(tq)));
   const uq = dev.qualityOverride && dev.qualityOverride > 0 ? dev.qualityOverride : 0;
-  if (uq) return Math.max(10, Math.min(45, Math.round(22 + (uq - 50) * 0.35)));
+  // (02/01/2027) Tran q22 voi 768x450: khung > ~32 KB se vuot max_bytes_per_msg (32768) cua P4 -> roi duong cham / het heap.
+  // Vi vay tu 50% tro len giu q22 (50% = muc cao nhat on dinh hien tai); duoi 50% giam nhe (40% -> q19).
+  if (uq) return Math.max(10, Math.min(22, Math.round(22 + (uq - 50) * 0.3)));
   return P4_VIDEO_CHROME_QUALITY;
 }
 /** Chat luong hieu dung: tran tren nhu tren nhung co the bi ha tam thoi boi p4QCap khi nghen (giu fps). */
 function p4VideoEffectiveQuality(dev: DeviceSession, tab: Tab | undefined): number {
   const target = p4VideoTargetQuality(dev);
   const tk = tab?.key || dev.activeTabKey;
-  if (dev.p4QTarget !== target || dev.p4QTabKey !== tk) {
-    dev.p4QTarget = target; dev.p4QTabKey = tk; dev.p4QCap = target; dev.p4QGoodSince = undefined;
+  const url = tab?.url || '';
+  const now = Date.now();
+  const resumed = dev.p4QSeenAt == null || now - dev.p4QSeenAt > 3000;
+  if (dev.p4QTarget !== target || dev.p4QTabKey !== tk || dev.p4QUrl !== url || resumed) {
+    dev.p4QTarget = target; dev.p4QTabKey = tk; dev.p4QUrl = url; dev.p4QCap = target;
+    dev.p4QGoodSince = undefined; dev.p4QStartMs = now;
   }
+  dev.p4QSeenAt = now;
   return Math.max(12, Math.min(target, dev.p4QCap ?? target));
 }
 function p4VideoTargetBps(): number {
@@ -3735,7 +3745,9 @@ async function flushPending(dev: DeviceSession): Promise<void> {
       const capTab = dev.tabs.get(dev.activeTabKey);
       if (isP4WeakWifi(dev) && isP4VideoPage(dev) && capTab?.screencastOn && backlog > highWater) {
         const eff = p4VideoEffectiveQuality(dev, capTab);
-        if (eff > 12 && Date.now() - (dev.p4QChangedAt ?? 0) > 8000) {
+        const nowCap = Date.now();
+        // Chi ha q khi da phat video on dinh >= 20 s (bo qua dot backlog luc mo trang/nap video).
+        if (eff > 12 && nowCap - (dev.p4QStartMs ?? nowCap) > 20_000 && nowCap - (dev.p4QChangedAt ?? 0) > 8000) {
           const next = Math.max(12, eff - 4);
           dev.p4QCap = next; dev.p4QChangedAt = Date.now(); dev.p4QGoodSince = undefined;
           setScreencastQuality(dev, capTab, next, `p4 video giam q do nghen (${backlog}B)`);
