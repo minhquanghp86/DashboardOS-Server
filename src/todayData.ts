@@ -11,7 +11,7 @@ import { allCalendarEvents } from './calendarSource.js';
 import { callService, getRegistry, getStates, haFetch, haReady, wsCalls } from './haSettings.js';
 import { buildTodoLists, todoItemsOf } from './homeModel.js';
 import { findDeviceByMac, macFromDeviceId } from './settingsModel.js';
-import { BriefingInput, TodayEvent, briefingText, deviceClock, greeting } from './today.js';
+import { BriefingInput, TodayEvent, briefingText, deviceClock, greeting, pickPanelTtsEngine } from './today.js';
 import { getWeatherMini } from './weatherMini.js';
 
 export interface TodayView extends BriefingInput { date: string; briefing: string }
@@ -53,8 +53,8 @@ export async function getToday(tzMin: number): Promise<TodayView> {
 }
 
 /**
- * Doc `message` qua loa cua CHINH man hinh (thiet bi ESPHome tim theo MAC trong id "esp32-<mac>"): tts.speak voi dich
- * vu TTS dau tien cua HA (uu tien Piper). Tra ve ly do neu khong doc duoc.
+ * Doc `message` qua loa cua CHINH man hinh (thiet bi ESPHome tim theo MAC trong id "esp32-<mac>"): tts.speak voi TTS
+ * uu tien VieNeu (tts.vieneu_tts), fallback Piper, cuoi cung TTS dau tien. Tra ve ly do neu khong doc duoc.
  */
 export async function speakOnPanel(deviceId: string, message: string): Promise<string | null> {
   if (!haReady()) return 'addon khong co quyen HA';
@@ -66,8 +66,8 @@ export async function speakOnPanel(deviceId: string, message: string): Promise<s
   const mp = reg.entities.find((e) => e.device_id === dev.id && e.entity_id.startsWith('media_player.') && !e.disabled_by)?.entity_id;
   if (!mp) return 'thiet bi khong co media_player';
   const tts = (await getStates()).map((s) => s.entity_id).filter((id) => id.startsWith('tts.'));
-  const engine = tts.find((id) => /piper/i.test(id)) ?? tts[0];
-  if (!engine) return 'HA chua co dich vu TTS (vd Piper)';
+  const engine = pickPanelTtsEngine(tts);
+  if (!engine) return 'HA chua co dich vu TTS (vd VieNeu/Piper)';
   const ok = await callService({ domain: 'tts', service: 'speak', data: { entity_id: engine, media_player_entity_id: mp, message } }).catch(() => false);
   return ok ? null : 'goi tts.speak that bai';
 }

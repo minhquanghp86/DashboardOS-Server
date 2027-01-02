@@ -58,7 +58,7 @@ configuration:
     description: 'Dạng HH:MM-HH:MM theo giờ của màn hình, vd 06:00-09:30.'
   morning_tts:
     name: 'Đọc lời chào qua loa'
-    description: 'Mặc định TẮT (chỉ hiện chữ). Bật để đọc tóm tắt (thời tiết, lịch, việc, ghi chú) qua loa của chính màn hình bằng dịch vụ TTS của Home Assistant (ưu tiên Piper).'
+    description: 'Mặc định TẮT (chỉ hiện chữ). Bật để đọc tóm tắt (thời tiết, lịch, việc, ghi chú) qua loa của chính màn hình bằng dịch vụ TTS của Home Assistant (ưu tiên VieNeu, fallback Piper).'
   gphotos_album:
     name: 'Album Google Photos'
     description: 'Link chia sẻ album (https://photos.app.goo.gl/…) cho khung ảnh / màn hình chờ. Ai có link đều xem được album. Có thể dán ngay trên màn hình: Cài đặt → Khung ảnh.'

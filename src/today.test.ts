@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 import { describe, expect, it } from "vitest";
-import { briefingText, deviceClock, eventTime, greeting, parseWindow, shouldGreet, wxText } from "./today.js";
+import { briefingText, deviceClock, eventTime, greeting, parseWindow, pickPanelTtsEngine, shouldGreet, wxText } from "./today.js";
 import { BoardStore, parseNote } from "./board.js";
 
 describe("Hom nay / chao buoi sang", () => {
@@ -22,6 +22,12 @@ describe("Hom nay / chao buoi sang", () => {
     expect(shouldGreet({ ...c, window: w, lastDate: "2026-09-27" })).toBe(false);
     expect(shouldGreet({ minute: 600, date: "2026-09-27", window: w, lastDate: null })).toBe(false);
     expect(shouldGreet({ ...c, window: null, lastDate: null })).toBe(false);
+  });
+  it("chon TTS tren panel: uu tien VieNeu, fallback Piper", () => {
+    expect(pickPanelTtsEngine(["tts.google_ai_tts", "tts.piper", "tts.vieneu_tts"])).toBe("tts.vieneu_tts");
+    expect(pickPanelTtsEngine(["tts.piper", "tts.other"])).toBe("tts.piper");
+    expect(pickPanelTtsEngine(["tts.google_ai_tts"])).toBe("tts.google_ai_tts");
+    expect(pickPanelTtsEngine([])).toBeUndefined();
   });
   it("cau doc tom tat", () => {
     expect(eventTime({ title: "Họp", start: "2026-09-27T14:30:00+07:00", allDay: false })).toBe("14:30");

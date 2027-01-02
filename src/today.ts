@@ -46,6 +46,14 @@ export function shouldGreet(o: { minute: number; date: string; window: [number, 
   return !!o.window && o.minute >= o.window[0] && o.minute < o.window[1] && o.lastDate !== o.date;
 }
 
+/** Chon TTS de doc tren panel: uu tien VieNeu (tts.vieneu_tts), sau do moi TTS co ten vieNeu, roi Piper, cuoi cung TTS dau tien. */
+export function pickPanelTtsEngine(tts: string[]): string | undefined {
+  return tts.find((id) => id === 'tts.vieneu_tts')
+    ?? tts.find((id) => /vieneu/i.test(id))
+    ?? tts.find((id) => /piper/i.test(id))
+    ?? tts[0];
+}
+
 export interface TodayEvent { title: string; start: string; allDay: boolean }
 export interface BriefingInput {
   greet: string;

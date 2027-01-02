@@ -26,6 +26,7 @@ beforeEach(async () => {
     entities: [{ entity_id: 'media_player.p4_speaker', device_id: 'dP4' }, { entity_id: 'todo.mua_sam' }],
     states: {
       'media_player.p4_speaker': { state: 'idle', attributes: {} },
+      'tts.vieneu_tts': { state: 'unknown', attributes: {} },
       'tts.piper': { state: 'unknown', attributes: {} },
       'todo.mua_sam': { state: '1', attributes: { friendly_name: 'Mua sắm' } },
     },
@@ -68,7 +69,7 @@ it('ghi chu tu HA + chao buoi sang (mo Hom nay, doc qua loa panel) mot lan moi n
   const tp = await srv.waitPage((u) => u.includes('/today.html'));
   for (let i = 0; i < 60 && !ha.calls.some((c) => c.path === 'tts.speak'); i++) await sleep(200);
   const tts = ha.calls.find((c) => c.path === 'tts.speak');
-  expect(tts?.body).toMatchObject({ entity_id: 'tts.piper', media_player_entity_id: 'media_player.p4_speaker' });
+  expect(tts?.body).toMatchObject({ entity_id: 'tts.vieneu_tts', media_player_entity_id: 'media_player.p4_speaker' });
   expect(tts!.body.message).toContain('Chào buổi sáng.');
   expect(tts!.body.message).toContain('Họp phụ huynh lúc 14 giờ 30');
   expect(tts!.body.message).toContain('Có 1 việc cần làm, gồm Sữa.');

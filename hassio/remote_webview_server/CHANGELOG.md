@@ -1,3 +1,11 @@
+## V2.9.396 (02/01/2027) — Đọc trên panel ưu tiên VieNeu (fallback Piper)
+
+- `speakOnPanel()` (bản tin buổi sáng + lệnh "Đọc" trên màn hình) chọn TTS theo thứ tự:
+  `tts.vieneu_tts` → TTS có tên `vieneu` → `piper` → TTS đầu tiên; vẫn fallback Piper nếu VieNeu chưa có/lỗi.
+- Thêm `pickPanelTtsEngine()` thuần trong `today.ts` + unit test; cập nhật integration test `morning.itest.ts`
+  (có cả `tts.vieneu_tts` và `tts.piper`, kỳ vọng gọi VieNeu).
+- Cập nhật mô tả cài đặt `morning_tts` (vi/en).
+
 ## V2.9.395 (02/01/2027) — Chốt 640×375 q24 (thay 768×450): 768 gây kẹt decode/PPA gián đoạn
 
 - **Phát hiện:** 768×450 q22 chạy đẹp 35–40 s nhưng sau đó decode task P4 kẹt (raw log `[watchdog] 30s khong tra loi FrameStats ... hang doi decode=12`, WS watchdog reset mỗi ~30 s, P4 không ghi `tile lon` dù audio vẫn phát), tái diễn sau reboot/deploy. Nghi PPA/JPEG zero-copy ở tỷ lệ 768→1024 (duty PPA ~21 ms, ~33%) không ổn định; 640×375 (PPA ~15 ms) chạy 40–60 s sạch, decode logs đều.
