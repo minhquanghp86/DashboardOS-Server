@@ -1,3 +1,9 @@
+## V2.9.391 (02/01/2027) — Tôn trọng "Chất lượng hình ảnh" 40/50+ và tự hạ chất lượng khi nghẽn để giữ 15 fps
+
+- **Ánh xạ cài đặt:** mục **Cài đặt → Chất lượng hình ảnh** (`rwv.quality`, đang đặt 40%) trước đây **bị bỏ qua** ở đường video P4 Wi-Fi (server luôn dùng hằng số riêng). Nay: thứ tự ưu tiên **tuning `p4VideoChromeQuality` > `qualityOverride` (người dùng) > mặc định 45**. Đặt 40 → q40, 50 → q50, 60+ → q60+.
+- **Tự hạ khi nghẽn, giữ fps:** trong lúc phát video P4, nếu tồn đọng socket vượt 75% trần (mặc định 96 KB → 72 KB), chất lượng Chrome tự giảm 5 bậc (sàn 20) thay vì để rớt khung/giảm fps; tối đa 1 lần/8 s. Reset về mức người dùng khi đổi tab video hoặc đổi mức chất lượng.
+- Đo trên kênh 1 (AP −50 dBm, dongle biến tần đã theo kênh ở tần số này chỉ còn −49 dBm): **q45 → 14,93 fps, 324 KB/s, 0 khung bỏ, 0 `bo khung`, `loa tu choi 0 B`, gap audio max 300 ms**; q50 thô vượt trần (14,2 fps, 26 khung bỏ) nên cơ chế tự hạ sẽ kéo về ~q45 giữ 15 fps. 2.9.390 mặc định q45/500 KB/s/highwater 96 KB; 2.9.391 bổ sung ánh xạ cài đặt + tự hạ.
+- **Kiểm thử:** unit typecheck/build; test P4 với mức 40/50, đo fps/audio sau khi tự hạ; cập nhật tài liệu.
 ## V2.9.390 (02/01/2027) — Nâng chất lượng video P4 lên 512×300 q45, ngân sách 500 KB/s, highwater 96 KB
 
 - **Lý do:** người dùng yêu cầu chất lượng cao hơn nữa (thường để q40–50+) nhưng vẫn giữ fps, sẽ dời P4 xa nguồn nhiễu dongle biến tần. Đo trên kênh sạch (dongle chưa theo kênh): 512×300 q45 cho khung ~20–21 KB, 15 fps, ~320 KB/s video, audio sạch (chỉ 2 khung rớt/45 s do ngưỡng tồn đọng 64 KB cũ).

@@ -243,6 +243,11 @@ export type DeviceSession = {
    * nhip van ket 33 ms, vi luc tick socket vua xa bot. Dua dinh nay vao quyet dinh de no thay nghen that.
    */
   backlogSkipPeak?: number;
+  /** (02/01/2027) Chat luong JPEG Chrome cho video P4: tran tinh (tuning/user/nguong) va tran tu dong ha khi nghen. */
+  p4QTarget?: number;
+  p4QCap?: number;
+  p4QTabKey?: string;
+  p4QChangedAt?: number;
 };
 
 /** (26/09/2026 OS-2) Mot "ung dung" = mot Chromium target/session rieng cua MOT thiet bi. */
@@ -337,7 +342,7 @@ function videoScreencastQuality(dev: DeviceSession, fps: number, nowMs: number):
   const tab = dev.tabs.get(dev.activeTabKey);
   if (!tab || !tab.screencastOn || dev.cfg.rotation || PASSTHROUGH_MIN_FPS <= 0) return;
   if (isP4VideoTab(dev, tab)) {
-    const p4q = p4VideoChromeQuality();
+    const p4q = p4VideoEffectiveQuality(dev, tab);
     const dims = p4ScreencastDims(dev, tab);
     if ((tab.scQuality !== p4q || tab.scW !== dims.maxWidth || tab.scH !== dims.maxHeight)
         && nowMs >= (dev.lowqBackoffUntil ?? 0)) {
@@ -544,8 +549,21 @@ function isP4VideoTab(dev: DeviceSession, tab: Tab | undefined): boolean {
 function isP4VideoPage(dev: DeviceSession): boolean {
   return isP4VideoTab(dev, p4ActiveTab(dev));
 }
-function p4VideoChromeQuality(): number {
-  return Math.max(8, Math.min(90, tuning().p4VideoChromeQuality ?? P4_VIDEO_CHROME_QUALITY));
+/** (02/01/2027) Chat luong video P4: tuning (thu/ghi de) > muc nguoi dung dat o Cai dat (rwv.quality) > mac dinh. */
+function p4VideoTargetQuality(dev: DeviceSession): number {
+  const tq = tuning().p4VideoChromeQuality;
+  const uq = dev.qualityOverride && dev.qualityOverride > 0 ? dev.qualityOverride : 0;
+  const q = tq ?? (uq || P4_VIDEO_CHROME_QUALITY);
+  return Math.max(8, Math.min(90, Math.round(q)));
+}
+/** Chat luong hieu dung: tran tren nhu tren nhung co the bi ha tam thoi boi p4QCap khi nghen (giu fps). */
+function p4VideoEffectiveQuality(dev: DeviceSession, tab: Tab | undefined): number {
+  const target = p4VideoTargetQuality(dev);
+  const tk = tab?.key || dev.activeTabKey;
+  if (dev.p4QTarget !== target || dev.p4QTabKey !== tk) {
+    dev.p4QTarget = target; dev.p4QTabKey = tk; dev.p4QCap = target;
+  }
+  return Math.max(20, Math.min(target, dev.p4QCap ?? target));
 }
 function p4VideoTargetBps(): number {
   return Math.max(50_000, Math.min(800_000, tuning().p4VideoTargetBps ?? P4_VIDEO_TARGET_BPS));
@@ -3359,7 +3377,7 @@ async function activateTab(dev: DeviceSession, key: string): Promise<void> {
   if (!next.screencastOn) {
     const canPassthrough = PASSTHROUGH_MIN_FPS > 0 && dev.cfg.maxBytesPerMessage >= 131072;
     const p4VideoTab = isP4VideoTab(dev, next);
-    const screencastQuality = p4VideoTab ? p4VideoChromeQuality() : (canPassthrough ? dev.cfg.jpegQuality : SCREENCAST_JPEG_QUALITY);
+    const screencastQuality = p4VideoTab ? p4VideoEffectiveQuality(dev, next) : (canPassthrough ? dev.cfg.jpegQuality : SCREENCAST_JPEG_QUALITY);
     // (30/09/2026) Thu lai: dieu huong doi goc (tien trinh dung trang doi) co the lam lenh nay tra "Not attached to an
     // active page" trong mot khoang ngan. Chi danh dau screencastOn khi THAT SU bat duoc — truoc day danh dau bat ke,
     // tab khong bao gio phat khung cho toi lan chuyen tab sau (man hinh dung hinh).
@@ -3708,6 +3726,18 @@ async function flushPending(dev: DeviceSession): Promise<void> {
         }
         dev.netHalfUntilMs = nowNet + hold;
       }
+      // (02/01/2027) P4 video: nghen som (ton dong > 75% tran) -> ha chat luong Chrome tung buoc 5 thay vi de tut fps.
+      // Nguoi dung van dat duoc 40/50+/tuy chon; neu duong truyen khong tai noi, chat luong tu giam de giu nhip 15 fps.
+      const capTab = dev.tabs.get(dev.activeTabKey);
+      if (isP4WeakWifi(dev) && isP4VideoPage(dev) && capTab?.screencastOn && backlog > highWater * 0.75) {
+        const eff = p4VideoEffectiveQuality(dev, capTab);
+        if (eff > 20 && Date.now() - (dev.p4QChangedAt ?? 0) > 8000) {
+          const next = Math.max(20, eff - 5);
+          dev.p4QCap = next; dev.p4QChangedAt = Date.now();
+          setScreencastQuality(dev, capTab, next, `p4 video giam q do nghen (${backlog}B)`);
+          console.log(`[quality] ${dev.deviceId}: video P4 giam q ${eff} -> ${next} (ton dong ${backlog}B > ${Math.round(highWater * 0.75)}B)`);
+        }
+      }
       if (backlog > highWater) {
         metrics.onFrameSkipped(dev.deviceId);
         dev.backlogSkipPeak = Math.max(dev.backlogSkipPeak ?? 0, backlog);
@@ -3743,7 +3773,7 @@ async function flushPending(dev: DeviceSession): Promise<void> {
         // (31/12/2026) Duong truc tiep quay som (truoc videoScreencastQuality) -> tu ap dung lai chat luong/kich thuoc
         // capture khi /data/rwv-tuning.json doi (truoc day chi doi duoc khi doi tab/khong o duong truc tiep).
         if (at?.screencastOn) {
-          const wantQ = p4VideoChromeQuality();
+          const wantQ = p4VideoEffectiveQuality(dev, at);
           const wd = p4ScreencastDims(dev, at);
           if ((at.scQuality !== wantQ || at.scW !== wd.maxWidth || at.scH !== wd.maxHeight)
               && Date.now() >= (dev.lowqBackoffUntil ?? 0)) {
