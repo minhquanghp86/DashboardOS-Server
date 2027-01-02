@@ -8,3 +8,6 @@ kb_press.png
 # Python (custom component)
 __pycache__/
 *.pyc
+
+# test/runtime artifacts
+/data/
