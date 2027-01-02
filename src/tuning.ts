@@ -48,11 +48,11 @@ export type Tuning = {
   /** (15/10/2026) Bao lau sau khi VUA bat khung nua vi nghen, bo dieu tiet KHONG gian nhip vi ton dong (khung nua da giam
    *  4x byte, tu xa duoc; gian nhip thi ~50 s moi hoi). Mac dinh HALF_GRACE_MS = 8 s; 0 = tat. */
   halfGraceMs?: number;
-  /** (31/12/2026) Chat luong JPEG Chrome capture truc tiep cho video P4 Wi-Fi (mac dinh 10; 8..40). */
+  /** (02/01/2027) Chat luong JPEG Chrome capture truc tiep cho video P4 Wi-Fi (mac dinh 25; 8..90). */
   p4VideoChromeQuality?: number;
-  /** (31/12/2026) Ngan sach byte/s video P4 Wi-Fi (mac dinh 95000; 50000..130000) -> nhip dong frameBytes*1000/budget. */
+  /** (02/01/2027) Ngan sach byte/s video P4 Wi-Fi (mac dinh 200000; 50000..400000) -> nhip dong frameBytes*1000/budget. */
   p4VideoTargetBps?: number;
-  /** (31/12/2026) Chieu rong Chrome capture truc tiep cho video P4 Wi-Fi (256..512, mac dinh 384; chieu cao theo ty le man).
+  /** (02/01/2027) Chieu rong Chrome capture truc tiep cho video P4 Wi-Fi (256..1024, mac dinh 512; chieu cao theo ty le man).
    *  Thap hon = khung nho hon -> fps cao / it canh tranh Wi-Fi hon; P4 PPA phong tuy y len 1024x600. */
   p4VideoCaptureWidth?: number;
 };
@@ -84,9 +84,9 @@ export function sanitizeTuning(j: unknown): Tuning {
   const hg = num(o.halfGraceMs, 0, 60_000); if (hg !== undefined) t.halfGraceMs = Math.round(hg);
   const vq = num(o.videoQCap, 20, 90); if (vq !== undefined) t.videoQCap = Math.round(vq);
   const a = num(o.fullFrameAreaThreshold, 0.05, 1); if (a !== undefined) t.fullFrameAreaThreshold = a;
-  const pq = num(o.p4VideoChromeQuality, 8, 40); if (pq !== undefined) t.p4VideoChromeQuality = Math.round(pq);
-  const pb = num(o.p4VideoTargetBps, 50_000, 130_000); if (pb !== undefined) t.p4VideoTargetBps = Math.round(pb);
-  const pw = num(o.p4VideoCaptureWidth, 256, 512); if (pw !== undefined) t.p4VideoCaptureWidth = Math.round(pw);
+  const pq = num(o.p4VideoChromeQuality, 8, 90); if (pq !== undefined) t.p4VideoChromeQuality = Math.round(pq);
+  const pb = num(o.p4VideoTargetBps, 50_000, 400_000); if (pb !== undefined) t.p4VideoTargetBps = Math.round(pb);
+  const pw = num(o.p4VideoCaptureWidth, 256, 1024); if (pw !== undefined) t.p4VideoCaptureWidth = Math.round(pw);
   return t;
 }
 

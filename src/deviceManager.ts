@@ -519,10 +519,10 @@ const P4_UI_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_UI_MIN_IN
 const P4_UI_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_UI_JPEG_QUALITY ?? '22', 10) || 22));
 const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_MIN_INTERVAL_MS ?? '50', 10) || 50);
 // (31/12/2026) Ngan sach byte/giay cho video P4 Wi-Fi: nhip = bytes/khung * 1000 / ngan sach (ke ca camera/audio).
-const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '95000', 10) || 95000);
+const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '200000', 10) || 200000);
 const P4_VIDEO_JPEG_QUALITY = Math.max(12, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '16', 10) || 16));
 // (31/12/2026) Chat luong JPEG Chrome khi chinh Chrome capture nua 512x300 cho video P4 (bo sharp resize tren server).
-const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '10', 10) || 10));
+const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '25', 10) || 25));
 const P4_LOW_BW_HIGH_WATER = Math.max(32_768, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '65536', 10) || 65536);
 const P4_VIDEO_KINDS = new Set(['youtube','yttv','iptv','media','music','tiktok','vtvgo','phim','video']);
 const P4_HEAVY_KINDS = new Set([...P4_VIDEO_KINDS, 'camera','cams','call','__doorbell','doorbell']);
@@ -540,12 +540,12 @@ function isP4VideoPage(dev: DeviceSession): boolean {
   return isP4VideoTab(dev, p4ActiveTab(dev));
 }
 function p4VideoChromeQuality(): number {
-  return Math.max(8, Math.min(40, tuning().p4VideoChromeQuality ?? P4_VIDEO_CHROME_QUALITY));
+  return Math.max(8, Math.min(90, tuning().p4VideoChromeQuality ?? P4_VIDEO_CHROME_QUALITY));
 }
 function p4VideoTargetBps(): number {
-  return Math.max(50_000, Math.min(130_000, tuning().p4VideoTargetBps ?? P4_VIDEO_TARGET_BPS));
+  return Math.max(50_000, Math.min(400_000, tuning().p4VideoTargetBps ?? P4_VIDEO_TARGET_BPS));
 }
-const P4_VIDEO_CAPTURE_WIDTH = Math.max(256, Math.min(512, parseInt(process.env.CCR_P4_VIDEO_CAPTURE_WIDTH ?? '384', 10) || 384));
+const P4_VIDEO_CAPTURE_WIDTH = Math.max(256, Math.min(1024, parseInt(process.env.CCR_P4_VIDEO_CAPTURE_WIDTH ?? '512', 10) || 512));
 function p4VideoCaptureWidth(dev: DeviceSession): number {
   const max = Math.ceil(dev.cfg.width / 2);
   const def = Math.min(max, P4_VIDEO_CAPTURE_WIDTH);
@@ -3744,8 +3744,8 @@ async function flushPending(dev: DeviceSession): Promise<void> {
         const capBytes = dev.cfg.maxBytesPerMessage - FRAME_HEADER_BYTES - TILE_HEADER_BYTES;
         let meta: { width?: number; height?: number } | undefined;
         try { meta = await sharp(imgBuf).metadata(); } catch { meta = undefined; }
-        const halfW = Math.ceil(dev.cfg.width / 2), halfH = Math.ceil(dev.cfg.height / 2);
-        if (meta?.width && meta?.height && meta.width <= halfW + 2 && meta.height <= halfH + 2 && imgBuf.length <= capBytes) {
+        if (meta?.width && meta?.height && meta.width <= dev.cfg.width + 2 && meta.height <= dev.cfg.height + 2
+            && imgBuf.length <= capBytes) {
           const iv = Math.max(P4_VIDEO_MIN_INTERVAL_MS, Math.min(180, Math.ceil(imgBuf.length * 1000 / p4VideoTargetBps())));
           (dev as unknown as { p4VideoIntervalMs?: number }).p4VideoIntervalMs = iv;
           const out = {

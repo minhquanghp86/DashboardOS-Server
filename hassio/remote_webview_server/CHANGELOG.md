@@ -1,3 +1,9 @@
+## V2.9.386 (02/01/2027) — Nâng chất lượng video P4 Wi-Fi: capture 512×300 q25, ngân sách 200 KB/s
+
+- **Lý do:** bản 2.9.385 dùng 384×225 q10 (JPEG ~5 KB/khung, phóng 2,67×) làm video YouTube/IPTV/YouTube TV vỡ hình, chữ/chi tiết không rõ. Đo lại Wi-Fi P4 (kênh 1, RSSI −49 dBm): TCP thô 310–555 KB/s (trước đây 156–178 KB/s) → đủ chỗ cho chất lượng cao hơn ở 15 fps.
+- **Mới:** mặc định capture **512×300 q25** (PPA phóng đúng 2× lên 1024×600), ngân sách video **200 KB/s** → nhịp động ~65 ms cho khung ~13 KB (trần `everyNthFrame=2` = 15 fps); nâng trần tuning: `p4VideoChromeQuality` 8..90, `p4VideoTargetBps` 50k..400k, `p4VideoCaptureWidth` 256..1024.
+- Nhánh gửi nửa khung trực tiếp nhận JPEG tới kích thước màn hình (trước chỉ ≤ nửa màn) để thử capture 640×375 hoặc lớn hơn qua tuning nóng.
+- **Kiểm thử:** A/B 512×300 q25/q30, 640×375 q20–25; đo fps, KB/s, backlog, khung bỏ, audio-diag P4 trên YouTube/IPTV/YouTube TV.
 ## V2.9.385 (31/12/2026) — Chốt mặc định video P4 Wi-Fi: capture 384×225, q10, ngân sách 95 KB/s
 
 - A/B đo thật trên P4 (YouTube Big Buck Bunny, 30 s):
