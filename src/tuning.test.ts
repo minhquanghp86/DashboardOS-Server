@@ -26,6 +26,7 @@ describe("tinh chỉnh lúc chạy (25/09/2026)", () => {
       .toEqual({ p4VideoChromeQuality: 8, p4VideoTargetBps: 85000, p4VideoCaptureWidth: 384 });
     expect(sanitizeTuning({ p4VideoChromeQuality: 35, p4VideoTargetBps: 260000, p4VideoCaptureWidth: 640 }))
       .toEqual({ p4VideoChromeQuality: 35, p4VideoTargetBps: 260000, p4VideoCaptureWidth: 640 });
+    expect(sanitizeTuning({ p4VideoTargetBps: 600000 })).toEqual({ p4VideoTargetBps: 600000 });
     expect(sanitizeTuning({ p4VideoChromeQuality: 4, p4VideoTargetBps: 1000, p4VideoCaptureWidth: 2000 })).toEqual({});
   });
 });

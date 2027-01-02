@@ -50,7 +50,7 @@ export type Tuning = {
   halfGraceMs?: number;
   /** (02/01/2027) Chat luong JPEG Chrome capture truc tiep cho video P4 Wi-Fi (mac dinh 18; 8..90). */
   p4VideoChromeQuality?: number;
-  /** (02/01/2027) Ngan sach byte/s video P4 Wi-Fi (mac dinh 220000; 50000..400000) -> nhip dong frameBytes*1000/budget. */
+  /** (02/01/2027) Ngan sach byte/s video P4 Wi-Fi (mac dinh 220000; 50000..800000) -> nhip dong frameBytes*1000/budget. */
   p4VideoTargetBps?: number;
   /** (02/01/2027) Chieu rong Chrome capture truc tiep cho video P4 Wi-Fi (256..1024, mac dinh 512; chieu cao theo ty le man).
    *  Thap hon = khung nho hon -> fps cao / it canh tranh Wi-Fi hon; P4 PPA phong tuy y len 1024x600. */
@@ -85,7 +85,7 @@ export function sanitizeTuning(j: unknown): Tuning {
   const vq = num(o.videoQCap, 20, 90); if (vq !== undefined) t.videoQCap = Math.round(vq);
   const a = num(o.fullFrameAreaThreshold, 0.05, 1); if (a !== undefined) t.fullFrameAreaThreshold = a;
   const pq = num(o.p4VideoChromeQuality, 8, 90); if (pq !== undefined) t.p4VideoChromeQuality = Math.round(pq);
-  const pb = num(o.p4VideoTargetBps, 50_000, 400_000); if (pb !== undefined) t.p4VideoTargetBps = Math.round(pb);
+  const pb = num(o.p4VideoTargetBps, 50_000, 800_000); if (pb !== undefined) t.p4VideoTargetBps = Math.round(pb);
   const pw = num(o.p4VideoCaptureWidth, 256, 1024); if (pw !== undefined) t.p4VideoCaptureWidth = Math.round(pw);
   return t;
 }

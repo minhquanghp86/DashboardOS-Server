@@ -1,3 +1,8 @@
+## V2.9.389 (02/01/2027) — Nâng trần ngân sách video P4 lên 800 KB/s để thử q40–q60
+
+- Mở rộng `p4VideoTargetBps` (tuning + clamp) từ 400 KB/s lên **800 KB/s** để thử chất lượng **q40–q60** ở 15 fps (512×300 q45–q50 cần ~350–420 KB/s video; trước đây bị clamp 400 KB/s nên nhịp bị giới hạn dưới 15 fps).
+- Mặc định vẫn 512×300 q18 / 220 KB/s để an toàn khi còn nhiễu dongle biến tần; sẽ chốt mức cao hơn sau khi đo trên kênh sạch / P4 dời xa nguồn nhiễu.
+- **Kiểm thử:** unit `tuning.test.ts` thêm ca 600000; đo q40/q45/q50, fps/backlog/audio.
 ## V2.9.388 (02/01/2027) — Chốt chất lượng video P4 Wi-Fi: 512×300 q18, ngân sách 220 KB/s (15 fps)
 
 - **Bối cảnh:** 2.9.385 dùng 384×225 q10 quá mờ/vỡ hình; 2.9.386–387 mở tuning để thử 512×300 q18–q30 và 640×375. Nguồn gây nhiễu đồng kênh là AP `DU61540998` (trùng serial dongle Wi-Fi biến tần Luxpower) — luôn theo kênh Xiaomi, tại P4 mạnh hơn AP ~13–17 dB, làm thông lượng dưới tải dao động ~160–190 KB/s (dù netbench rảnh vẫn 600+ KB/s). Vì vậy **không chọn 640×375/245 KB/s** (dễ rớt khung, trễ tiếng khi nhiễu tăng).

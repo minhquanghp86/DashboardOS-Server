@@ -543,7 +543,7 @@ function p4VideoChromeQuality(): number {
   return Math.max(8, Math.min(90, tuning().p4VideoChromeQuality ?? P4_VIDEO_CHROME_QUALITY));
 }
 function p4VideoTargetBps(): number {
-  return Math.max(50_000, Math.min(400_000, tuning().p4VideoTargetBps ?? P4_VIDEO_TARGET_BPS));
+  return Math.max(50_000, Math.min(800_000, tuning().p4VideoTargetBps ?? P4_VIDEO_TARGET_BPS));
 }
 const P4_VIDEO_CAPTURE_WIDTH = Math.max(256, Math.min(1024, parseInt(process.env.CCR_P4_VIDEO_CAPTURE_WIDTH ?? '512', 10) || 512));
 function p4VideoCaptureWidth(dev: DeviceSession): number {
