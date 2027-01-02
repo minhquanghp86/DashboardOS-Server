@@ -531,7 +531,7 @@ const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_
 const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '500000', 10) || 500000);
 const P4_VIDEO_JPEG_QUALITY = Math.max(12, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '16', 10) || 16));
 // (31/12/2026) Chat luong JPEG Chrome khi chinh Chrome capture nua 512x300 cho video P4 (bo sharp resize tren server).
-const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '22', 10) || 22));
+const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '24', 10) || 24));
 const P4_LOW_BW_HIGH_WATER = Math.max(32_768, Math.min(131_072, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '98304', 10) || 98304));
 // (02/01/2027) P4 Wi-Fi: tran ton dong cho phep tinh chinh nong qua tuning wsHighWaterBytes (32768..131072).
 function p4HighWaterBytes(): number {
@@ -562,9 +562,9 @@ function p4VideoTargetQuality(dev: DeviceSession): number {
   const tq = tuning().p4VideoChromeQuality;
   if (tq != null) return Math.max(8, Math.min(90, Math.round(tq)));
   const uq = dev.qualityOverride && dev.qualityOverride > 0 ? dev.qualityOverride : 0;
-  // (02/01/2027) Tran q22 voi 768x450: khung > ~32 KB se vuot max_bytes_per_msg (32768) cua P4 -> roi duong cham / het heap.
-  // Vi vay tu 50% tro len giu q22 (50% = muc cao nhat on dinh hien tai); duoi 50% giam nhe (40% -> q19).
-  if (uq) return Math.max(10, Math.min(22, Math.round(22 + (uq - 50) * 0.3)));
+  // (02/01/2027) 640x375 q24: 768x450 bi ket decode/PPA gian doan (watchdog 30s, decode queue=12), 640x375 chay dai on dinh.
+  // 50% -> q24; duoi 50% giam nhe (40% -> q21); tu 60%+ giu tran q24 de khong vuot ngan sach/khung.
+  if (uq) return Math.max(10, Math.min(24, Math.round(24 + (uq - 50) * 0.3)));
   return P4_VIDEO_CHROME_QUALITY;
 }
 /** Chat luong hieu dung: tran tren nhu tren nhung co the bi ha tam thoi boi p4QCap khi nghen (giu fps). */
@@ -584,7 +584,7 @@ function p4VideoEffectiveQuality(dev: DeviceSession, tab: Tab | undefined): numb
 function p4VideoTargetBps(): number {
   return Math.max(50_000, Math.min(800_000, tuning().p4VideoTargetBps ?? P4_VIDEO_TARGET_BPS));
 }
-const P4_VIDEO_CAPTURE_WIDTH = Math.max(256, Math.min(1024, parseInt(process.env.CCR_P4_VIDEO_CAPTURE_WIDTH ?? '768', 10) || 768));
+const P4_VIDEO_CAPTURE_WIDTH = Math.max(256, Math.min(1024, parseInt(process.env.CCR_P4_VIDEO_CAPTURE_WIDTH ?? '640', 10) || 640));
 function p4VideoCaptureWidth(dev: DeviceSession): number {
   // (02/01/2027) Cho phep capture toi da bang chieu rong man (P4 PPA phong tu ty le bat ky); lam tron 16 px vi
   // JPEG decoder phan cung cua P4 yeu cau width chia het cho 16 (neu lech -> roi ve giai ma phan mem rat cham).

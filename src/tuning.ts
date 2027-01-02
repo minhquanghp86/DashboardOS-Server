@@ -48,11 +48,11 @@ export type Tuning = {
   /** (15/10/2026) Bao lau sau khi VUA bat khung nua vi nghen, bo dieu tiet KHONG gian nhip vi ton dong (khung nua da giam
    *  4x byte, tu xa duoc; gian nhip thi ~50 s moi hoi). Mac dinh HALF_GRACE_MS = 8 s; 0 = tat. */
   halfGraceMs?: number;
-  /** (02/01/2027) Chat luong JPEG Chrome capture truc tiep cho video P4 Wi-Fi (mac dinh 22; 8..90). */
+  /** (02/01/2027) Chat luong JPEG Chrome capture truc tiep cho video P4 Wi-Fi (mac dinh 24; 8..90). */
   p4VideoChromeQuality?: number;
   /** (02/01/2027) Ngan sach byte/s video P4 Wi-Fi (mac dinh 500000; 50000..800000) -> nhip dong frameBytes*1000/budget. */
   p4VideoTargetBps?: number;
-  /** (02/01/2027) Chieu rong Chrome capture truc tiep cho video P4 Wi-Fi (256..1024, mac dinh 768; chieu cao theo ty le man).
+  /** (02/01/2027) Chieu rong Chrome capture truc tiep cho video P4 Wi-Fi (256..1024, mac dinh 640; chieu cao theo ty le man).
    *  Thap hon = khung nho hon -> fps cao / it canh tranh Wi-Fi hon; P4 PPA phong tuy y len 1024x600. */
   p4VideoCaptureWidth?: number;
 };

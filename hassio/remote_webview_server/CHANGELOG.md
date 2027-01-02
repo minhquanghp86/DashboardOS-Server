@@ -1,3 +1,9 @@
+## V2.9.395 (02/01/2027) — Chốt 640×375 q24 (thay 768×450): 768 gây kẹt decode/PPA gián đoạn
+
+- **Phát hiện:** 768×450 q22 chạy đẹp 35–40 s nhưng sau đó decode task P4 kẹt (raw log `[watchdog] 30s khong tra loi FrameStats ... hang doi decode=12`, WS watchdog reset mỗi ~30 s, P4 không ghi `tile lon` dù audio vẫn phát), tái diễn sau reboot/deploy. Nghi PPA/JPEG zero-copy ở tỷ lệ 768→1024 (duty PPA ~21 ms, ~33%) không ổn định; 640×375 (PPA ~15 ms) chạy 40–60 s sạch, decode logs đều.
+- **Chốt mặc định:** **640×375 q24**, ngân sách 500 KB/s, highwater 96 KB. Đo 60 s tại vị trí mới (kênh 11, RSSI −17 dBm): **14,98 fps, 312,1 KB/s video**, JPEG ~21,5–22 KB, skipped 2, backlog 0, heap 51,7 KB, `loa tu choi 0 B`, gap audio max 142–225 ms, decode 4,9 ms + PPA 15,4 ms.
+- Thang chất lượng: 50% → q24 (640×375); 40% → q21; ≥60% giữ trần q24 (tránh vượt ngân sách/khung 32 KB). Giữ auto-cap chỉ khi rớt khung (trần 96 KB, grace 20 s sau mở trang, hồi +2 sau 60 s ổn định).
+- **Kiểm thử:** deploy, mặc định không tuning: đo YouTube / IPTV / YouTube TV, xác nhận không còn watchdog/decode kẹt; full unit.
 ## V2.9.394 (02/01/2027) — Chặn khung 1024×600 đi đường half-scale làm kẹt decode P4; nhận diện Wi-Fi P4 ngay sau khởi động lại
 
 - **Bằng chứng:** raw log P4 `[watchdog] 30s khong tra loi FrameStats (hang doi decode=12 ...) -> dung lai client`; server gửi `[half] P4 video truc tiep (1024x600, 17238 B/khung)` ngay sau khi khởi động lại (khi `dev.sb.nw` từ HA chưa có nên `isP4WeakWifi` false → tab video mở ở 1024×600), sau đó decode task P4 kẹt, WS watchdog reset mỗi 30 s, video đứng dù audio vẫn phát.
