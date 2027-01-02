@@ -519,10 +519,10 @@ const P4_UI_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_UI_MIN_IN
 const P4_UI_JPEG_QUALITY = Math.max(15, Math.min(90, parseInt(process.env.CCR_P4_UI_JPEG_QUALITY ?? '22', 10) || 22));
 const P4_VIDEO_MIN_INTERVAL_MS = Math.max(30, parseInt(process.env.CCR_P4_VIDEO_MIN_INTERVAL_MS ?? '50', 10) || 50);
 // (31/12/2026) Ngan sach byte/giay cho video P4 Wi-Fi: nhip = bytes/khung * 1000 / ngan sach (ke ca camera/audio).
-const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '200000', 10) || 200000);
+const P4_VIDEO_TARGET_BPS = Math.max(50_000, parseInt(process.env.CCR_P4_VIDEO_TARGET_BPS ?? '220000', 10) || 220000);
 const P4_VIDEO_JPEG_QUALITY = Math.max(12, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_JPEG_QUALITY ?? '16', 10) || 16));
 // (31/12/2026) Chat luong JPEG Chrome khi chinh Chrome capture nua 512x300 cho video P4 (bo sharp resize tren server).
-const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '25', 10) || 25));
+const P4_VIDEO_CHROME_QUALITY = Math.max(10, Math.min(90, parseInt(process.env.CCR_P4_VIDEO_CHROME_QUALITY ?? '18', 10) || 18));
 const P4_LOW_BW_HIGH_WATER = Math.max(32_768, parseInt(process.env.CCR_P4_LOW_BW_HIGH_WATER ?? '65536', 10) || 65536);
 const P4_VIDEO_KINDS = new Set(['youtube','yttv','iptv','media','music','tiktok','vtvgo','phim','video']);
 const P4_HEAVY_KINDS = new Set([...P4_VIDEO_KINDS, 'camera','cams','call','__doorbell','doorbell']);

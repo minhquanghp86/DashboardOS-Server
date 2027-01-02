@@ -1,3 +1,12 @@
+## V2.9.388 (02/01/2027) — Chốt chất lượng video P4 Wi-Fi: 512×300 q18, ngân sách 220 KB/s (15 fps)
+
+- **Bối cảnh:** 2.9.385 dùng 384×225 q10 quá mờ/vỡ hình; 2.9.386–387 mở tuning để thử 512×300 q18–q30 và 640×375. Nguồn gây nhiễu đồng kênh là AP `DU61540998` (trùng serial dongle Wi-Fi biến tần Luxpower) — luôn theo kênh Xiaomi, tại P4 mạnh hơn AP ~13–17 dB, làm thông lượng dưới tải dao động ~160–190 KB/s (dù netbench rảnh vẫn 600+ KB/s). Vì vậy **không chọn 640×375/245 KB/s** (dễ rớt khung, trễ tiếng khi nhiễu tăng).
+- **Mặc định mới:** capture Chrome trực tiếp **512×300, JPEG q18** (PPA phóng đúng 2× lên 1024×600), ngân sách **220 KB/s** → khung ~11–13 KB, 15 fps với nguồn 30 fps; IPTV/YouTube TV 24–25 fps cho 12–12,5 fps (do `everyNthFrame=2`, đúng chu kỳ nguồn). Không sharp decode/resize/encode trên server.
+- **Đo sạch (saver tắt để không lẫn màn hình khóa):**
+  - YouTube (`aqz-KE-bpKQ`, 90 s): **14,94 fps, 173,5 KB/s video**, JPEG 12,6–13,4 KB, skipped 3/1348, backlog 0, `loa tu choi 0 B`, gap audio max 132–281 ms.
+  - IPTV CNN (60 s): **12,5 fps, 145,9 KB/s**, JPEG ~11,6 KB, skipped 0, drops 0, audio 0 bị từ chối, gap max 157 ms.
+  - YouTube TV (tab `yttv`, 24 fps, 90 s): **11,93 fps, 114 KB/s**, JPEG ~9,7 KB, skipped 5, drops 2, audio 0 bị từ chối.
+- Giữ tuning nóng `/data/rwv-tuning.json` (`p4VideoCaptureWidth`, `p4VideoChromeQuality`, `p4VideoTargetBps`) nếu sau này giảm được nhiễu (tắt/dời dongle biến tần) để nâng tiếp lên 640×375/q22–25.
 ## V2.9.387 (02/01/2027) — Cho capture video P4 rộng hơn nửa màn (640×375/768×450) + chọn kênh Wi-Fi 11 sạch
 
 - **Wi-Fi:** phát hiện kênh 6 có AP lân cận `DU61540998` (−46 dBm) cùng kênh gây mất gói; kênh 11 sạch (chỉ −93 dBm) cho P4 ping 0% loss ~13 ms và TCP thô **442–713 KB/s** (kênh 6/1 chỉ 300–400 KB/s kèm 4–80% loss khi tải). Đã đổi Xiaomi 2.4G về **kênh 11** (chờ ~90 s sau đổi để P4 ổn định).
