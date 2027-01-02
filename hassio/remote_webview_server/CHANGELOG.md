@@ -1,3 +1,10 @@
+## V2.9.394 (02/01/2027) — Chặn khung 1024×600 đi đường half-scale làm kẹt decode P4; nhận diện Wi-Fi P4 ngay sau khởi động lại
+
+- **Bằng chứng:** raw log P4 `[watchdog] 30s khong tra loi FrameStats (hang doi decode=12 ...) -> dung lai client`; server gửi `[half] P4 video truc tiep (1024x600, 17238 B/khung)` ngay sau khi khởi động lại (khi `dev.sb.nw` từ HA chưa có nên `isP4WeakWifi` false → tab video mở ở 1024×600), sau đó decode task P4 kẹt, WS watchdog reset mỗi 30 s, video đứng dù audio vẫn phát.
+- **Sửa:**
+  - `isP4WeakWifi`: khi `dev.sb` chưa có (`nw === undefined`) coi như Wi-Fi cho P4 1024×600 → tab video tạo thẳng capture 768×450 ngay từ lần đầu.
+  - Nhánh gửi trực tiếp half-scale chỉ nhận JPEG đúng kích thước capture hiện tại (`p4ScreencastDims`: 768×450), khung 1024×600 bị từ chối → đi đường an toàn, không đẩy khung full-size vào P4 PPA/JPEG.
+- **Kiểm thử:** sau reboot P4, deploy 2.9.394, mở YouTube 50%: không còn khung 1024×600, decode bình thường, 15 fps, không watchdog/WS disconnect; đo lại 3 ứng dụng; full unit.
 ## V2.9.393 (02/01/2027) — Sửa auto-cap không tụt q lúc mở video; chặn q≤22 tại 768×450 (giới hạn khung 32 KB)
 
 - **Lỗi 2.9.392:** ngay khi mở YouTube, backlog đột biến lúc nạp trang (>96 KB) làm auto-cap hạ q22→q18 → cả video bị mờ. Nguyên nhân: auto-cap tính cả giai đoạn nạp trang; ngoài ra đặt mức 60% (→q26) cho khung >32 KB vượt `max_bytes_per_msg` của P4 (32768) → rơi đường chậm, heap tụt 23,8 KB, adaptive giãn nhịp còn 2,5 fps và WS watchdog restart.

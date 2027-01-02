@@ -541,7 +541,9 @@ function p4HighWaterBytes(): number {
 const P4_VIDEO_KINDS = new Set(['youtube','yttv','iptv','media','music','tiktok','vtvgo','phim','video']);
 const P4_HEAVY_KINDS = new Set([...P4_VIDEO_KINDS, 'camera','cams','call','__doorbell','doorbell']);
 function isP4WeakWifi(dev: DeviceSession): boolean {
-  return dev.cfg.width === 1024 && dev.cfg.height === 600 && dev.sb?.nw?.k === 'wifi';
+  // (02/01/2027) Khi may chu vua khoi dong lai/noi lai, dev.sb (trang thai mang lay tu HA) co the chua co (undefined):
+  // coi nhu wifi de P4 1024x600 khong bi mo tab video o 1024x600 (anh day du qua duong half-scale lam ket decode).
+  return dev.cfg.width === 1024 && dev.cfg.height === 600 && (dev.sb?.nw?.k ?? 'wifi') === 'wifi';
 }
 function p4ActiveTab(dev: DeviceSession): Tab | undefined { return dev.tabs.get(dev.activeTabKey); }
 function p4ActiveUrl(dev: DeviceSession): string { const t = p4ActiveTab(dev); return t?.url || dev.url || ''; }
@@ -3811,7 +3813,10 @@ async function flushPending(dev: DeviceSession): Promise<void> {
         const capBytes = dev.cfg.maxBytesPerMessage - FRAME_HEADER_BYTES - TILE_HEADER_BYTES;
         let meta: { width?: number; height?: number } | undefined;
         try { meta = await sharp(imgBuf).metadata(); } catch { meta = undefined; }
-        if (meta?.width && meta?.height && meta.width <= dev.cfg.width + 2 && meta.height <= dev.cfg.height + 2
+        // (02/01/2027) Chi gui duong truc tiep half-scale khi JPEG dung kich thuoc capture (vd 768x450). Khung 1024x600
+        // (do tab mo luc chua nhan dien duoc Wi-Fi / chuyen tab) KHONG duoc gui halfScale: P4 PPA/JPEG ket hang decode.
+        const capDims = at ? p4ScreencastDims(dev, at) : { maxWidth: Math.ceil(dev.cfg.width / 2), maxHeight: Math.ceil(dev.cfg.height / 2) };
+        if (meta?.width && meta?.height && meta.width <= capDims.maxWidth + 2 && meta.height <= capDims.maxHeight + 2
             && imgBuf.length <= capBytes) {
           const iv = Math.max(P4_VIDEO_MIN_INTERVAL_MS, Math.min(180, Math.ceil(imgBuf.length * 1000 / p4VideoTargetBps())));
           (dev as unknown as { p4VideoIntervalMs?: number }).p4VideoIntervalMs = iv;
